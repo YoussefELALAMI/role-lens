@@ -223,6 +223,23 @@ class CvServiceTest {
         assertThat(saved.getAllValues().getFirst().getFileName()).isEqualTo("uploaded-cv.pdf");
     }
 
+    @Test
+    void removesNulAndOtherControlCharactersThatPostgresCannotStore() {
+        // Icon fonts on a CV can come out of PDFBox as NUL (0x00); Postgres rejects it in text.
+        char nul = 0;
+        char bell = 7;
+        char delete = 127;
+        String extracted = "Jane" + nul + " Doe" + bell + "\tJava\r\nKafka" + delete;
+
+        assertThat(CvService.removeControlCharacters(extracted)).isEqualTo("Jane Doe\tJava\r\nKafka");
+    }
+
+    @Test
+    void keepsAccentsAndNonLatinText() {
+        assertThat(CvService.removeControlCharacters("Développeur — Toulouse, 日本語"))
+                .isEqualTo("Développeur — Toulouse, 日本語");
+    }
+
     // ----- uploading the same file again -----------------------------------
 
     @Test
