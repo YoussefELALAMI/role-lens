@@ -1,5 +1,6 @@
 package com.rolelens.api.job.utilities;
 
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
 
 import java.time.YearMonth;
@@ -15,6 +16,9 @@ import java.util.List;
  *     <li>An ongoing role (null endDate) runs until the current month; so does an end date in the future.</li>
  *     <li>Overlapping roles are merged, so two parallel jobs are not counted twice.</li>
  *     <li>A role that starts after the current month counts for nothing.</li>
+ *     <li>A date given as a year only is read conservatively, never claiming more than the CV
+ *     proves: a start "2019" counts from December 2019, an end "2021" until January 2021.
+ *     So "2019 – 2021" is 14 months, and a role within one year ("2021 – 2021") is 1 month.</li>
  * </ul>
  */
 public final class ExperienceMonths {
@@ -28,16 +32,10 @@ public final class ExperienceMonths {
     public static int total(List<CvProfile.Experience> experience, YearMonth currentMonth) {
         List<Interval> intervals = new ArrayList<>();
         for (CvProfile.Experience e : experience) {
-            if (e.startDate() == null || e.startDate().isAfter(currentMonth)) {
-                continue;
+            Interval interval = toInterval(e.startDate(), e.endDate(), currentMonth);
+            if (interval != null) {
+                intervals.add(interval);
             }
-            YearMonth end = e.endDate() == null || e.endDate().isAfter(currentMonth)
-                    ? currentMonth
-                    : e.endDate();
-            if (end.isBefore(e.startDate())) {
-                continue;
-            }
-            intervals.add(new Interval(e.startDate(), end));
         }
         intervals.sort(Comparator.comparing(Interval::start));
 
@@ -60,6 +58,24 @@ public final class ExperienceMonths {
             months += inclusiveMonths(block);
         }
         return months;
+    }
+
+    /** The months a role surely covers, or null when it covers none yet. */
+    private static Interval toInterval(CvDate startDate, CvDate endDate, YearMonth currentMonth) {
+        if (startDate == null || startDate.earliestMonth().isAfter(currentMonth)) {
+            return null;
+        }
+        YearMonth start = min(startDate.latestMonth(), currentMonth);
+        YearMonth end = endDate == null ? currentMonth : min(endDate.earliestMonth(), currentMonth);
+        if (end.isBefore(start)) {
+            // Only possible with year-only dates: the role surely lasted at least one month.
+            end = start;
+        }
+        return new Interval(start, end);
+    }
+
+    private static YearMonth min(YearMonth a, YearMonth b) {
+        return a.isBefore(b) ? a : b;
     }
 
     private static int inclusiveMonths(Interval interval) {

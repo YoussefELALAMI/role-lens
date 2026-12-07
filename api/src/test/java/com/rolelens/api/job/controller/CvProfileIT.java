@@ -1,6 +1,7 @@
 package com.rolelens.api.job.controller;
 
 import com.rolelens.api.TestcontainersConfiguration;
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
 import com.rolelens.api.job.dto.CvProfile.Experience;
 import com.rolelens.api.job.dto.CvProfile.Skill;
@@ -20,7 +21,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.time.YearMonth;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,7 +73,7 @@ class CvProfileIT {
 
     private static CvProfile profile(Skill... skills) {
         return new CvProfile(
-                List.of(new Experience("Backend Engineer", "Acme", YearMonth.of(2024, 1), null, null)),
+                List.of(new Experience("Backend Engineer", "Acme", CvDate.of(2024, 1), null, null)),
                 List.of(), List.of(skills), List.of());
     }
 
@@ -101,10 +101,10 @@ class CvProfileIT {
 
     @Test
     void reUploadingTheSameCvReplacesItsProfile() throws Exception {
-        model.willReturn(profile(new Skill("Java", "Java")));
+        model.willReturn(profile(new Skill("Java", "Java, Spring Boot")));
         mockMvc.perform(multipart("/api/cv").file(janesCv())).andExpect(status().isCreated());
 
-        model.willReturn(profile(new Skill("Java", "Java"), new Skill("Kafka", "Kafka")));
+        model.willReturn(profile(new Skill("Java", "Java, Spring Boot"), new Skill("Kafka", "Spring Boot, Kafka")));
         mockMvc.perform(multipart("/api/cv").file(janesCv())).andExpect(status().isCreated());
 
         assertThat(cvRepository.count()).isEqualTo(1);

@@ -7,7 +7,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import java.time.YearMonth;
 import java.util.List;
 
 public record CvProfile(
@@ -17,8 +16,11 @@ public record CvProfile(
         @NotNull @Size(max = 20) List<@NotNull @Valid Language> languages
 ) {
 
-    /** Stored in cv_profile.schema_version; bump when the shape of this record changes. */
-    public static final String SCHEMA_VERSION = "1";
+    /**
+     * Stored in cv_profile.schema_version; bump when the shape of this record changes.
+     * 2: dates are CvDate ("YYYY" or "YYYY-MM") instead of YearMonth.
+     */
+    public static final String SCHEMA_VERSION = "2";
 
     public CvProfile {
         experience = experience == null ? List.of() : List.copyOf(experience);
@@ -30,15 +32,15 @@ public record CvProfile(
     public record Experience(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 200) String employer,
-            @NotNull YearMonth startDate,
-            YearMonth endDate,
+            @NotNull CvDate startDate,
+            CvDate endDate,
             @Size(max = 2000) String description
     ) {
 
         @JsonIgnore
         @AssertTrue(message = "endDate must not be before startDate")
         public boolean isDateRangeValid() {
-            return endDate == null || startDate == null || !endDate.isBefore(startDate);
+            return endDate == null || startDate == null || !endDate.latestMonth().isBefore(startDate.earliestMonth());
         }
 
         @JsonIgnore
@@ -51,14 +53,14 @@ public record CvProfile(
             @NotBlank @Size(max = 200) String degree,
             @Size(max = 200) String institution,
             @Size(max = 200) String fieldOfStudy,
-            YearMonth startDate,
-            YearMonth endDate
+            CvDate startDate,
+            CvDate endDate
     ) {
 
         @JsonIgnore
         @AssertTrue(message = "endDate must not be before startDate")
         public boolean isDateRangeValid() {
-            return endDate == null || startDate == null || !endDate.isBefore(startDate);
+            return endDate == null || startDate == null || !endDate.latestMonth().isBefore(startDate.earliestMonth());
         }
     }
 

@@ -12,8 +12,8 @@
         "properties": {
           "title": {"type": "string"},
           "employer": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "startDate": {"type": "string", "description": "YYYY-MM"},
-          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM, null if the CV says the role is current"},
+          "startDate": {"type": "string", "description": "YYYY-MM, or YYYY when the CV gives only the year"},
+          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY; null if the CV says the role is current"},
           "description": {"anyOf": [{"type": "string"}, {"type": "null"}]}
         }
       }
@@ -28,8 +28,8 @@
           "degree": {"type": "string"},
           "institution": {"anyOf": [{"type": "string"}, {"type": "null"}]},
           "fieldOfStudy": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "startDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM"},
-          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM"}
+          "startDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY"},
+          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY"}
         }
       }
     },
@@ -41,7 +41,7 @@
         "required": ["name", "quote"],
         "properties": {
           "name": {"type": "string"},
-          "quote": {"type": "string", "description": "One line copied verbatim from the CV that shows the skill"}
+          "quote": {"type": "string", "description": "The phrase or line of the CV in which the skill appears, copied character for character; prefer an experience or project line that shows the skill in use; never the skill name alone"}
         }
       }
     },

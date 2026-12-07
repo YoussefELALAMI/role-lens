@@ -1,5 +1,6 @@
 package com.rolelens.api.job.service;
 
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import jakarta.validation.Validation;
@@ -15,7 +16,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
-import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -84,11 +84,35 @@ class MistralProfileExtractorTest {
         CvProfile profile = extractor.extract(CV);
 
         assertThat(profile.experience()).singleElement().satisfies(e -> {
-            assertThat(e.startDate()).isEqualTo(YearMonth.of(2021, 3));
+            assertThat(e.startDate()).isEqualTo(CvDate.of(2021, 3));
             assertThat(e.isCurrent()).isTrue();
         });
         assertThat(profile.skills()).singleElement()
                 .satisfies(s -> assertThat(s.quote()).isEqualTo("Java, Spring Boot since 2021"));
+        server.verify();
+    }
+
+    @Test
+    void keepsAYearOnlyDateAsAYear() {
+        MistralProfileExtractor extractor = extractor("key");
+        server.expect(requestTo("https://mistral.test/v1/chat/completions"))
+                .andRespond(withSuccess(chat(VALID.replace("\"2021-03\"", "\"2021\"")), MediaType.APPLICATION_JSON));
+
+        CvProfile profile = extractor.extract(CV);
+
+        assertThat(profile.experience().getFirst().startDate()).isEqualTo(CvDate.of(2021));
+        server.verify();
+    }
+
+    @Test
+    void retriesWhenADateIsNotYearOrYearMonth() {
+        MistralProfileExtractor extractor = extractor("key");
+        server.expect(requestTo("https://mistral.test/v1/chat/completions"))
+                .andRespond(withSuccess(chat(VALID.replace("\"2021-03\"", "\"March 2021\"")), MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://mistral.test/v1/chat/completions"))
+                .andRespond(withSuccess(chat(VALID), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(CV).experience().getFirst().startDate()).isEqualTo(CvDate.of(2021, 3));
         server.verify();
     }
 

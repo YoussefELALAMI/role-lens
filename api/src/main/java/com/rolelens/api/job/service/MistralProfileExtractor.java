@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 @Service
 public class MistralProfileExtractor implements ProfileExtractor {
 
-    public static final String PROMPT_VERSION = "cv-profile-v1";
+    public static final String PROMPT_VERSION = "cv-profile-v3";
 
     private static final Logger log = LoggerFactory.getLogger(MistralProfileExtractor.class);
     private static final int MAX_ATTEMPTS = 2;

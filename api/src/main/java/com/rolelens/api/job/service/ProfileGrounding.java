@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 
 /**
  * The grounding check: "the model reads, your code decides". A skill survives only if its quote
- * is found in the CV text, ignoring case and extra whitespace. No quote, no skill.
+ * is found in the CV text, ignoring case and extra whitespace, and is more than the skill's name:
+ * "Java" proven by "Java" proves nothing. No quote, no skill.
  * <p>
  * Logs the kept and dropped counts only, never a quote or the CV text.
  */
@@ -32,7 +33,7 @@ public final class ProfileGrounding {
         String text = normalize(cvText);
 
         List<CvProfile.Skill> kept = profile.skills().stream()
-                .filter(skill -> isGrounded(skill.quote(), text))
+                .filter(skill -> isGrounded(skill, text))
                 .toList();
         int dropped = profile.skills().size() - kept.size();
 
@@ -42,10 +43,13 @@ public final class ProfileGrounding {
         return new Result(grounded, dropped);
     }
 
-    private static boolean isGrounded(String quote, String normalizedCvText) {
-        String q = normalize(quote);
+    private static boolean isGrounded(CvProfile.Skill skill, String normalizedCvText) {
+        String quote = normalize(skill.quote());
         // An empty quote is "contained" in every text: treat it as no quote.
-        return !q.isEmpty() && normalizedCvText.contains(q);
+        if (quote.isEmpty() || quote.equals(normalize(skill.name()))) {
+            return false;
+        }
+        return normalizedCvText.contains(quote);
     }
 
     /** Lower case, every whitespace run collapsed to one space, trimmed. Accents are kept. */

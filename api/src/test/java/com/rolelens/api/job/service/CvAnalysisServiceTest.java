@@ -1,6 +1,7 @@
 package com.rolelens.api.job.service;
 
 import com.rolelens.api.job.dto.CvAnalysisResult;
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
 import com.rolelens.api.job.dto.CvProfile.Experience;
 import com.rolelens.api.job.dto.CvProfile.Skill;
@@ -18,7 +19,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -56,7 +56,7 @@ class CvAnalysisServiceTest {
 
     private static CvProfile profile(Skill... skills) {
         return new CvProfile(
-                List.of(new Experience("Software Engineer", "Sopra Steria", YearMonth.of(2025, 1), null, null)),
+                List.of(new Experience("Software Engineer", "Sopra Steria", CvDate.of(2025, 1), null, null)),
                 List.of(),
                 List.of(skills),
                 List.of());
@@ -90,7 +90,7 @@ class CvAnalysisServiceTest {
 
     @Test
     void savesTheProfileWithItsVersionsAndExperienceMonths() {
-        model.willReturn(profile(new Skill("Kafka", "Kafka")));
+        model.willReturn(profile(new Skill("Kafka", "in Java and Kafka")));
 
         service.analyze(CV_ID, CV_TEXT);
 
@@ -116,7 +116,7 @@ class CvAnalysisServiceTest {
     void replacesTheExistingRowOfARe_uploadedCv() {
         CvProfileEntity existing = new CvProfileEntity(CV_ID);
         when(repository.findById(CV_ID)).thenReturn(Optional.of(existing));
-        model.willReturn(profile(new Skill("Java", "in Java")));
+        model.willReturn(profile(new Skill("Java", "automation in Java")));
 
         service.analyze(CV_ID, CV_TEXT);
 

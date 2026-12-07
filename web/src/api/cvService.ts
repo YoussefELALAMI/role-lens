@@ -7,7 +7,7 @@ import { httpClient } from "./httpClient";
 /** Matches the limit enforced by the backend (CvService.MAX_FILE_SIZE). */
 export const MAX_CV_SIZE_BYTES = 5 * 1024 * 1024;
 
-/** Mirrors com.rolelens.api.job.dto.CvProfile. Dates are "YYYY-MM"; a null endDate means ongoing. */
+/** Mirrors com.rolelens.api.job.dto.CvProfile. Dates are "YYYY-MM", or "YYYY" when the CV gives only the year; a null endDate means ongoing. */
 export interface CvProfile {
   experience: {
     title: string;

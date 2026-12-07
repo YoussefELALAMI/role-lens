@@ -1,5 +1,6 @@
 package com.rolelens.api.job.utilities;
 
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile.Experience;
 import org.junit.jupiter.api.Test;
 
@@ -13,8 +14,8 @@ class ExperienceMonthsTest {
     private static final YearMonth NOW = YearMonth.of(2026, 12);
 
     private static Experience role(String start, String end) {
-        return new Experience("Engineer", "Acme", YearMonth.parse(start),
-                end == null ? null : YearMonth.parse(end), null);
+        return new Experience("Engineer", "Acme", CvDate.parse(start),
+                end == null ? null : CvDate.parse(end), null);
     }
 
     private static int total(Experience... roles) {
@@ -75,5 +76,35 @@ class ExperienceMonthsTest {
     @Test
     void ignoresARoleThatHasNotStartedYet() {
         assertThat(total(role("2027-02", null))).isZero();
+    }
+
+    // ----- dates given as a year only: never claim more than the CV proves ----
+
+    @Test
+    void readsAYearOnlyRangeConservatively() {
+        // December 2019 to January 2021.
+        assertThat(total(role("2019", "2021"))).isEqualTo(14);
+    }
+
+    @Test
+    void countsARoleWithinOneYearAsOneMonth() {
+        assertThat(total(role("2021", "2021"))).isEqualTo(1);
+    }
+
+    @Test
+    void mixesAYearOnlyStartWithAPreciseEnd() {
+        // December 2019 to March 2020.
+        assertThat(total(role("2019", "2020-03"))).isEqualTo(4);
+    }
+
+    @Test
+    void anOngoingRoleStartedThisYearCountsAtLeastTheCurrentMonth() {
+        assertThat(total(role("2026", null))).isEqualTo(1);
+    }
+
+    @Test
+    void anOngoingRoleWithAYearOnlyStartCountsFromDecemberOfThatYear() {
+        // December 2024 to December 2026.
+        assertThat(total(role("2024", null))).isEqualTo(25);
     }
 }
