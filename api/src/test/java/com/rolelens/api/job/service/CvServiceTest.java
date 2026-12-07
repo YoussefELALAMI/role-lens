@@ -30,6 +30,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -189,7 +190,7 @@ class CvServiceTest {
 
     @Test
     void returnsTheExtractedTextEvenWhenAnalysisFails() {
-        when(analysisService.analyze(any())).thenThrow(new ModelProcessingException("model is down"));
+        when(analysisService.analyze(any(), any())).thenThrow(new ModelProcessingException("model is down"));
 
         CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
@@ -236,7 +237,7 @@ class CvServiceTest {
         assertThat(response.rawText()).isEqualTo("stored text from the first upload");
         assertThat(existing.getFileName()).isEqualTo("old-name.pdf");
         assertThat(existing.getUploadedAt()).isAfterOrEqualTo(uploadedBefore);
-        verify(analysisService).analyze("stored text from the first upload");
+        verify(analysisService).analyze(any(), eq("stored text from the first upload"));
     }
 
     // ----- analysis outcomes -----------------------------------------------
@@ -246,7 +247,7 @@ class CvServiceTest {
         JsonNode view = JsonNodeFactory.instance.objectNode().put("sections", 3);
         JsonNode findings = JsonNodeFactory.instance.arrayNode().add("two-column layout");
         JsonNode profile = JsonNodeFactory.instance.objectNode().put("name", "Jane Doe");
-        when(analysisService.analyze(any())).thenReturn(new CvAnalysisResult(view, findings, profile));
+        when(analysisService.analyze(any(), any())).thenReturn(new CvAnalysisResult(view, findings, profile));
 
         CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
@@ -261,7 +262,7 @@ class CvServiceTest {
 
     @Test
     void usesEmptyFindingsWhenTheAnalysisHasNone() {
-        when(analysisService.analyze(any())).thenReturn(new CvAnalysisResult(null, null, null));
+        when(analysisService.analyze(any(), any())).thenReturn(new CvAnalysisResult(null, null, null));
 
         CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
@@ -275,7 +276,7 @@ class CvServiceTest {
         Cv existing = new Cv("cv.pdf", new byte[32], 1, "some text");
         existing.updateFindings(previous);
         when(repository.findByFileSha256(any())).thenReturn(Optional.of(existing));
-        when(analysisService.analyze(any())).thenThrow(new ModelProcessingException("timeout"));
+        when(analysisService.analyze(any(), any())).thenThrow(new ModelProcessingException("timeout"));
 
         CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
@@ -287,8 +288,8 @@ class CvServiceTest {
 
     @Test
     void treatsAnEmptyAnalysisResultLikeAModelFailure() {
-        // CvAnalysisService is still a stub that returns null.
-        when(analysisService.analyze(any())).thenReturn(null);
+        // Defensive: a null result must not break the upload.
+        when(analysisService.analyze(any(), any())).thenReturn(null);
 
         CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 

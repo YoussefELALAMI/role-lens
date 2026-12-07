@@ -307,6 +307,60 @@ textarea:focus-visible {
   }
 }
 
+/* Skills found in the CV, each with the line that proves it */
+.skills {
+  margin-top: 24px;
+  padding: 24px 28px;
+  background: var(--sheet);
+  border: 1px solid var(--sheet-edge);
+  border-radius: 4px;
+}
+
+.skills-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.skills-sub {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.skills-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills-list li {
+  display: grid;
+  grid-template-columns: minmax(8ch, 16ch) 1fr;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.skill-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.skill-quote {
+  color: var(--muted);
+  font: 400 14px/1.6 "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .skills-list li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
 /* Saved job ads */
 .saved {
   margin-top: 56px;

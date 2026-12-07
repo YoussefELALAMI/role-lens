@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "./api/httpClient";
-import { MAX_CV_SIZE_BYTES, uploadCv } from "./api/cvService";
+import { MAX_CV_SIZE_BYTES, uploadCv, type CvProfile } from "./api/cvService";
 import { createPosting, listPostings, type PostingResponse } from "./api/postings";
 import AtsPanel from "./components/AtsPanel";
 import CvUploader from "./components/CvUploader";
+import SkillsPanel from "./components/SkillsPanel";
 import "./App.css";
 
 function App() {
@@ -11,7 +12,11 @@ function App() {
   const [postings, setPostings] = useState<PostingResponse[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cv, setCv] = useState<{ fileName: string; rawText: string } | null>(null);
+  const [cv, setCv] = useState<{
+    fileName: string;
+    rawText: string;
+    profile: CvProfile | null;
+  } | null>(null);
   const [isUploadingCv, setIsUploadingCv] = useState(false);
   const [cvError, setCvError] = useState<string | null>(null);
 
@@ -58,7 +63,7 @@ function App() {
     setIsUploadingCv(true);
     try {
       const response = await uploadCv(file);
-      setCv({ fileName: file.name, rawText: response.rawText });
+      setCv({ fileName: file.name, rawText: response.rawText, profile: response.profile });
     } catch (err) {
       setCvError(err instanceof ApiError ? err.message : "Could not upload the CV.");
     } finally {
@@ -126,6 +131,7 @@ function App() {
       </div>
 
       {cv && <AtsPanel fileName={cv.fileName} rawText={cv.rawText} />}
+      {cv && <SkillsPanel profile={cv.profile} />}
 
       <section className="saved">
         <div className="saved-head">

@@ -82,7 +82,7 @@ public class CvService {
         // Always retry analysis on upload, including repeated uploads.
         try {
             CvAnalysisResult result =
-                    analysisService.analyze(cv.getRawText());
+                    analysisService.analyze(cv.getId(), cv.getRawText());
 
             if (result == null) {
                 throw new ModelProcessingException(
