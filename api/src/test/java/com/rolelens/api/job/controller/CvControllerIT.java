@@ -5,7 +5,6 @@ import com.rolelens.api.TestcontainersConfiguration;
 import com.rolelens.api.job.repository.CvRepository;
 import com.rolelens.api.support.TestPdfs;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -164,22 +163,18 @@ class CvControllerIT {
 
     // ----- malformed requests ----------------------------------------------
 
-    @Disabled("Known bug: the catch-all Exception handler in ApiExceptionHandler turns Spring's own "
-            + "400 (missing file part) into 500.")
     @Test
     void rejectsARequestWithoutTheFilePart() throws Exception {
         mockMvc.perform(multipart("/api/cv"))
                 .andExpect(status().isBadRequest());
     }
 
-    @Disabled("Known bug: the catch-all Exception handler turns Spring's 415 into 500.")
     @Test
     void rejectsARequestThatIsNotMultipart() throws Exception {
         mockMvc.perform(post("/api/cv").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnsupportedMediaType());
     }
 
-    @Disabled("Known bug: the catch-all Exception handler turns Spring's 405 into 500.")
     @Test
     void doesNotAllowGet() throws Exception {
         mockMvc.perform(get("/api/cv"))

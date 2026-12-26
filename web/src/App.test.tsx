@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { MAX_CV_SIZE_BYTES, uploadCv, type CvUploadResponse } from "./api/cvService";
 import { ApiError } from "./api/httpClient";
-import { createPosting, listPostings, type PostingResponse } from "./api/postings";
+import {
+  createPosting,
+  listPostings,
+  MAX_AD_LENGTH,
+  type PostingDetails,
+  type PostingResponse,
+} from "./api/postings";
 
 // Replace only the network calls. ApiError stays real, so the app's
 // `instanceof ApiError` checks run exactly as they do in the browser.
@@ -30,6 +36,31 @@ function posting(overrides: Partial<PostingResponse> = {}): PostingResponse {
     createdAt: "2026-11-05T10:00:00Z",
     ...overrides,
   };
+}
+
+/** The answer to saving an ad that the model could read. */
+function savedAd(overrides: Partial<PostingDetails> = {}): PostingDetails {
+  return {
+    ...posting({ company: "Acme" }),
+    posting: {
+      title: "Backend Engineer",
+      company: "Acme",
+      language: "en",
+      location: "Lyon",
+      remote: null,
+      mustHaves: [{ id: "R1", type: "technology", text: "Kafka" }],
+      niceToHaves: [],
+      yearsRequired: null,
+      languagesRequired: [],
+    },
+    ...overrides,
+  };
+}
+
+async function pasteAndSave(text: string) {
+  await userEvent.click(screen.getByRole("textbox", { name: "Job ad" }));
+  await userEvent.paste(text);
+  await userEvent.click(screen.getByRole("button", { name: "Save job ad" }));
 }
 
 function cvResponse(rawText: string): CvUploadResponse {
@@ -243,7 +274,7 @@ describe("saving a job ad", () => {
   });
 
   it("saves the trimmed text as a pasted ad, empties the box and reloads the list", async () => {
-    createPostingMock.mockResolvedValue(posting());
+    createPostingMock.mockResolvedValue(savedAd());
     await renderApp();
     const box = screen.getByRole("textbox", { name: "Job ad" });
 
@@ -257,7 +288,7 @@ describe("saving a job ad", () => {
   });
 
   it("shows the new ad in the list after saving", async () => {
-    createPostingMock.mockResolvedValue(posting({ title: "Data Engineer" }));
+    createPostingMock.mockResolvedValue(savedAd({ title: "Data Engineer" }));
     await renderApp();
     listPostingsMock.mockResolvedValue([posting({ title: "Data Engineer" })]);
 
@@ -268,17 +299,62 @@ describe("saving a job ad", () => {
     expect(screen.getByText("1 saved")).toBeInTheDocument();
   });
 
-  it("shows that it is saving and prevents a second click", async () => {
-    const pending = deferred<PostingResponse>();
+  it("shows what the ad asks for", async () => {
+    createPostingMock.mockResolvedValue(savedAd());
+    await renderApp();
+    expect(screen.queryByRole("heading", { name: "What this ad asks for" })).not.toBeInTheDocument();
+
+    await pasteAndSave("Backend Engineer at Acme");
+
+    expect(await screen.findByRole("heading", { name: "What this ad asks for" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Required" })).getByText("Kafka")).toBeInTheDocument();
+  });
+
+  it("keeps the text when the ad is saved but could not be read, so that saving again retries", async () => {
+    createPostingMock.mockResolvedValue(savedAd({ posting: null }));
+    await renderApp();
+
+    await pasteAndSave("Backend Engineer at Acme");
+
+    expect(await screen.findByText(/could not be read this time/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Job ad" })).toHaveValue("Backend Engineer at Acme");
+  });
+
+  it("removes the previous ad's requirements when the next one is refused", async () => {
+    createPostingMock.mockResolvedValueOnce(savedAd());
+    await renderApp();
+    await pasteAndSave("Backend Engineer at Acme");
+    expect(await screen.findByText("Kafka")).toBeInTheDocument();
+
+    createPostingMock.mockRejectedValueOnce(new ApiError(422, "This text doesn't look like a job ad."));
+    await pasteAndSave("My favourite recipe");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This text doesn't look like a job ad.");
+    expect(screen.queryByText("Kafka")).not.toBeInTheDocument();
+  });
+
+  it("refuses a text that is too long without sending it", async () => {
+    await renderApp();
+
+    await pasteAndSave("a".repeat(MAX_AD_LENGTH + 1));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("30,000 characters at most");
+    expect(createPostingMock).not.toHaveBeenCalled();
+  });
+
+  it("shows that it is reading, and locks the box and the button meanwhile", async () => {
+    const pending = deferred<PostingDetails>();
     createPostingMock.mockReturnValue(pending.promise);
     await renderApp();
 
     await userEvent.type(screen.getByRole("textbox", { name: "Job ad" }), "Backend Engineer");
     await userEvent.click(screen.getByRole("button", { name: "Save job ad" }));
 
-    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reading the ad..." })).toBeDisabled();
+    // The box is emptied at the end: nothing typed meanwhile may be lost.
+    expect(screen.getByRole("textbox", { name: "Job ad" })).toHaveAttribute("readonly");
 
-    pending.resolve(posting());
+    pending.resolve(savedAd());
     expect(await screen.findByRole("button", { name: "Save job ad" })).toBeInTheDocument();
   });
 

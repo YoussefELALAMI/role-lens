@@ -1,15 +1,23 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "./api/httpClient";
 import { MAX_CV_SIZE_BYTES, uploadCv, type CvProfile } from "./api/cvService";
-import { createPosting, listPostings, type PostingResponse } from "./api/postings";
+import {
+  createPosting,
+  listPostings,
+  MAX_AD_LENGTH,
+  type PostingDetails,
+  type PostingResponse,
+} from "./api/postings";
 import AtsPanel from "./components/AtsPanel";
 import CvUploader from "./components/CvUploader";
+import PostingPanel from "./components/PostingPanel";
 import SkillsPanel from "./components/SkillsPanel";
 import "./App.css";
 
 function App() {
   const [text, setText] = useState("");
   const [postings, setPostings] = useState<PostingResponse[]>([]);
+  const [savedAd, setSavedAd] = useState<PostingDetails | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cv, setCv] = useState<{
@@ -37,11 +45,21 @@ function App() {
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    setIsSaving(true);
+    // Drop the previous result so a failed save can't leave another ad's requirements on screen.
+    setSavedAd(null);
     setError(null);
+
+    if (trimmed.length > MAX_AD_LENGTH) {
+      setError("This text is too long: 30,000 characters at most. Paste the job ad only, without the rest of the page.");
+      return;
+    }
+
+    setIsSaving(true);
     try {
-      await createPosting({ source: "PASTE", text: trimmed });
-      setText("");
+      const saved = await createPosting({ source: "PASTE", text: trimmed });
+      setSavedAd(saved);
+      // An ad that could not be read stays in the box: saving it again retries.
+      if (saved.posting) setText("");
       await loadPostings();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save the job ad.");
@@ -107,6 +125,7 @@ function App() {
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
+            readOnly={isSaving}
             placeholder="Paste the job ad here"
             aria-labelledby="ad-title"
           />
@@ -118,7 +137,7 @@ function App() {
               onClick={handleSave}
               disabled={isSaving || !text.trim()}
             >
-              {isSaving ? "Saving..." : "Save job ad"}
+              {isSaving ? "Reading the ad..." : "Save job ad"}
             </button>
           </div>
 
@@ -129,6 +148,10 @@ function App() {
           )}
         </section>
       </div>
+
+      {savedAd && (
+        <PostingPanel title={savedAd.title} company={savedAd.company} posting={savedAd.posting} />
+      )}
 
       {cv && <AtsPanel fileName={cv.fileName} rawText={cv.rawText} />}
       {cv && <SkillsPanel profile={cv.profile} />}

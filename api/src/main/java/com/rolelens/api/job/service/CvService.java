@@ -6,6 +6,7 @@ import com.rolelens.api.job.dto.CvUploadResponse;
 import com.rolelens.api.job.entity.Cv;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import com.rolelens.api.job.repository.CvRepository;
+import com.rolelens.api.job.utilities.ControlCharacters;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -188,7 +189,7 @@ public class CvService {
                                 + MAX_PAGES + " pages");
             }
 
-            String rawText = removeControlCharacters(
+            String rawText = ControlCharacters.remove(
                     new PDFTextStripper().getText(document));
 
             if (rawText == null || rawText.isBlank()) {
@@ -209,21 +210,6 @@ public class CvService {
                     HttpStatus.BAD_REQUEST, "Could not parse PDF");
         }
     }
-
-    /**
-     * Drops control characters, keeping tabs and line breaks. Icon fonts (FontAwesome phone,
-     * LinkedIn and GitHub icons on a CV) can come out of PDFBox as NUL (0x00), which Postgres
-     * refuses in a text column, so the upload failed with a 500.
-     */
-    static String removeControlCharacters(String text) {
-        if (text == null) {
-            return null;
-        }
-        return CONTROL_CHARACTERS.matcher(text).replaceAll("");
-    }
-
-    private static final java.util.regex.Pattern CONTROL_CHARACTERS =
-            java.util.regex.Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]");
 
     private record ExtractedCv(String rawText, int pageCount) {}
 }

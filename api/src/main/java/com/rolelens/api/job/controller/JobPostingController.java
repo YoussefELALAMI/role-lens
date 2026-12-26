@@ -1,10 +1,12 @@
 package com.rolelens.api.job.controller;
 
 import com.rolelens.api.job.dto.CreatePostingRequest;
+import com.rolelens.api.job.dto.PostingDetails;
 import com.rolelens.api.job.dto.PostingResponse;
 import com.rolelens.api.job.service.JobPostingService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,12 +21,16 @@ public class JobPostingController {
         this.service = service;
     }
 
+    /** 201 for a new ad, 200 when the same ad was already saved. */
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public PostingResponse create(
+    public ResponseEntity<PostingDetails> create(
             @Valid @RequestBody CreatePostingRequest request
     ){
-        return service.create(request);
+        JobPostingService.SavedPosting saved = service.create(request);
+
+        return ResponseEntity
+                .status(saved.isNew() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(saved.posting());
     }
 
     @GetMapping

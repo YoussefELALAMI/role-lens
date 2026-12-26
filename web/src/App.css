@@ -307,7 +307,8 @@ textarea:focus-visible {
   }
 }
 
-/* Skills found in the CV, each with the line that proves it */
+/* What a job ad asks for, and the skills found in the CV */
+.asks,
 .skills {
   margin-top: 24px;
   padding: 24px 28px;
@@ -316,6 +317,7 @@ textarea:focus-visible {
   border-radius: 4px;
 }
 
+.asks-head h2,
 .skills-head h2 {
   margin: 0;
   font-size: 22px;
@@ -323,11 +325,68 @@ textarea:focus-visible {
   letter-spacing: -0.02em;
 }
 
+.asks-sub,
 .skills-sub {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 15px;
 }
+
+.asks-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px 24px;
+  margin: 20px 0 0;
+}
+
+.asks-facts dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.asks-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.asks-facts .is-missing {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.asks-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px 40px;
+  margin-top: 28px;
+}
+
+.asks-lists h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.asks-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asks-list li {
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.asks-note {
+  margin: 24px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Each skill comes with the line that proves it */
 
 .skills-list {
   margin: 16px 0 0;
@@ -355,6 +414,10 @@ textarea:focus-visible {
 }
 
 @media (max-width: 640px) {
+  .asks-lists {
+    grid-template-columns: 1fr;
+  }
+
   .skills-list li {
     grid-template-columns: 1fr;
     gap: 2px;

@@ -6,6 +6,7 @@ import com.rolelens.api.job.enums.Source;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import jakarta.persistence.*;
+import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -39,7 +40,7 @@ public class JobPosting {
     // Mapping PostgreSQL JSONB using Hibernate's Json type code
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "extracted", columnDefinition = "jsonb")
-    private String extracted; // Can also be mapped to a custom Map<String, Object> or DTO class
+    private JsonNode extracted; // an ExtractedPosting, null until the ad has been read
 
     @Column(name = "title")
     private String title;
@@ -96,8 +97,8 @@ public class JobPosting {
     public ExtractionStatus getExtractionStatus() { return extractionStatus; }
     public void setExtractionStatus(ExtractionStatus extractionStatus) { this.extractionStatus = extractionStatus; }
 
-    public String getExtracted() { return extracted; }
-    public void setExtracted(String extracted) { this.extracted = extracted; }
+    public JsonNode getExtracted() { return extracted; }
+    public void setExtracted(JsonNode extracted) { this.extracted = extracted; }
 
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }

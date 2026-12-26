@@ -32,7 +32,13 @@ describe("postings api", () => {
   });
 
   it("creates a posting with POST /api/postings and a JSON body", async () => {
-    const created = { id: "2", title: "Data Engineer", company: null, createdAt: "2026-11-05T11:00:00Z" };
+    const created = {
+      id: "2",
+      title: "Data Engineer",
+      company: null,
+      createdAt: "2026-11-05T11:00:00Z",
+      posting: null,
+    };
     fetchMock.mockResolvedValue(jsonResponse(created, 201));
 
     const result = await createPosting({ source: "PASTE", text: "Data Engineer\nAcme" });

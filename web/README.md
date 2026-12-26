@@ -17,4 +17,4 @@ the API (`../api`) is running too.
 
 - `src/api/` — HTTP client and typed calls to the backend. No UI code here;
   pages import from this layer instead of calling `fetch` directly.
-- `src/App.tsx` — the single page: paste a job ad, save it, see the saved list.
+- `src/App.tsx` — the single page: paste a job ad, see what it asks for and the saved list.

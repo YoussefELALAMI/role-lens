@@ -1,0 +1,136 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "documentType",
+    "language",
+    "title",
+    "company",
+    "location",
+    "remote",
+    "requirements",
+    "yearsRequired"
+  ],
+  "properties": {
+    "documentType": {
+      "type": "string",
+      "enum": [
+        "job_ad",
+        "job_list",
+        "cv",
+        "company_page",
+        "other"
+      ],
+      "description": "What the pasted text is"
+    },
+    "language": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Two-letter code of the language the ad is written in, such as en or fr"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The job title as written in the ad"
+    },
+    "company": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The company that hires, or the recruiter when the client is not named"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where the job is based, as written in the ad"
+    },
+    "remote": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "onsite",
+            "hybrid",
+            "remote"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null when the ad does not say"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "text",
+          "importance"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "technology",
+              "knowledge",
+              "experience",
+              "degree",
+              "language",
+              "authorization",
+              "attitude"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "One requirement, never a list, in the ad's own words and language, with its conditions"
+          },
+          "importance": {
+            "type": "string",
+            "enum": [
+              "required",
+              "optional",
+              "not_needed"
+            ]
+          }
+        }
+      }
+    },
+    "yearsRequired": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The minimum number of years of experience the ad asks for; null when it gives no number"
+    }
+  }
+}
