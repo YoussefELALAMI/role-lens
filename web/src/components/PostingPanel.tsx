@@ -1,116 +1,99 @@
-import type { ExtractedPosting, RemotePolicy, Requirement } from "../api/postings";
+import { useMemo, useRef } from "react";
+import type { ExtractedPosting, PostingDetails, RemotePolicy } from "../api/postings";
+import { useFocusWhenFree } from "../focus";
+import { markAd } from "../marks";
+import MarkedText from "./MarkedText";
+import NotStated from "./NotStated";
 
 interface PostingPanelProps {
-  title: string | null;
-  company: string | null;
-  /** null when the model gave no reading (no key, timeout, invalid answer). */
-  posting: ExtractedPosting | null;
+  /** The ad as it was pasted. */
+  text: string;
+  /** What was read in it. null while it is being read. */
+  details: PostingDetails | null;
 }
 
 const REMOTE_LABELS: Record<RemotePolicy, string> = {
-  onsite: "On site",
-  hybrid: "Some days remote",
-  remote: "Fully remote",
+  onsite: "on site",
+  hybrid: "some days remote",
+  remote: "fully remote",
 };
 
-export default function PostingPanel({ title, company, posting }: PostingPanelProps) {
+/** The job ad, with what it requires, what is only a plus, and what it doesn't say. */
+export default function PostingPanel({ text, details }: PostingPanelProps) {
+  const posting = details?.posting ?? null;
+  const marked = useMemo(() => markAd(text, posting), [text, posting]);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useFocusWhenFree(titleRef);
+
+  const facts = posting ? factsOf(posting) : [];
+  const stated = facts.flatMap(({ value }) => value ?? []);
+  const missing = facts.filter(({ value }) => value === null).map(({ name }) => name);
+
   return (
-    <section className="asks" aria-labelledby="asks-title">
-      <header className="asks-head">
-        <h2 id="asks-title">What this ad asks for</h2>
-        <p className="asks-sub">{[title, company].filter(Boolean).join(" · ")}</p>
+    <article className={details ? undefined : "is-working"} aria-labelledby="posting-title">
+      <header className="row">
+        <div className="document-head">
+          <h2
+            id="posting-title"
+            ref={titleRef}
+            tabIndex={-1}
+            className={details ? "is-quoted" : undefined}
+            lang={posting?.language ?? undefined}
+          >
+            {details ? (details.title ?? "(untitled)") : "Reading the job ad…"}
+          </h2>
+          {stated.length > 0 && (
+            <ul className="facts">
+              {stated.map((fact) => (
+                <li key={fact}>{fact}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {missing.length > 0 && (
+          <div className="notes">
+            <NotStated facts={missing} />
+          </div>
+        )}
       </header>
 
-      {posting === null ? (
-        <p className="empty">The ad is saved, but it could not be read this time. Save it again to retry.</p>
-      ) : (
-        <>
-          <dl className="asks-facts">
-            <Fact label="Place" value={posting.location} whenMissing="Not found in the ad" />
-            <Fact
-              label="Remote work"
-              value={posting.remote && REMOTE_LABELS[posting.remote]}
-              whenMissing="Not found in the ad"
-            />
-            <Fact
-              label="Years of experience"
-              value={yearsLabel(posting.yearsRequired)}
-              whenMissing="No number given"
-            />
-            <Fact
-              label="Required languages"
-              value={posting.languagesRequired.join(", ")}
-              whenMissing="None named"
-            />
-          </dl>
-
-          <div className="asks-lists">
-            <RequirementList
-              title="Required"
-              requirements={posting.mustHaves}
-              whenEmpty="Nothing that a CV can show."
-              language={posting.language}
-            />
-            <RequirementList
-              title="A plus"
-              requirements={posting.niceToHaves}
-              whenEmpty="Nothing marked as a plus."
-              language={posting.language}
-            />
-          </div>
-
-          <p className="asks-note">
-            In the ad's own words. Personality traits are left out, because a CV can't show them.
-          </p>
-        </>
-      )}
-    </section>
+      <MarkedText
+        {...marked}
+        summary={
+          posting ? summaryOf(posting) : "Looking for what it requires. This usually takes a few seconds."
+        }
+        language={posting?.language}
+      >
+        {posting && <p className="remark">Personality traits are not marked, because a CV can't show them.</p>}
+      </MarkedText>
+    </article>
   );
+}
+
+/** Each fact in the words to show. Its value is null when the ad doesn't give it. */
+function factsOf({ company, location, remote, yearsRequired, languagesRequired }: ExtractedPosting) {
+  return [
+    { name: "company", value: company },
+    { name: "place", value: location },
+    { name: "remote work", value: remote && REMOTE_LABELS[remote] },
+    { name: "years of experience", value: yearsLabel(yearsRequired) },
+    // "Required", because the ad can still count a language as a plus.
+    {
+      name: "required language",
+      value: languagesRequired.length > 0 ? `${languagesRequired.join(" and ")} required` : null,
+    },
+  ];
 }
 
 function yearsLabel(years: number | null): string | null {
   if (years === null) return null;
-  if (years === 0) return "None needed";
-  return `${years} or more`;
+  if (years === 0) return "no experience needed";
+  return `${years} ${years === 1 ? "year" : "years"} of experience or more`;
 }
 
-interface FactProps {
-  label: string;
-  value: string | null;
-  /** Only what is sure: the ad can ask for "solid experience" without giving a number. */
-  whenMissing: string;
-}
-
-function Fact({ label, value, whenMissing }: FactProps) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      {value ? <dd>{value}</dd> : <dd className="is-missing">{whenMissing}</dd>}
-    </div>
-  );
-}
-
-interface RequirementListProps {
-  title: string;
-  requirements: Requirement[];
-  whenEmpty: string;
-  /** The requirements are quoted from the ad, so they keep its language for screen readers. */
-  language: string | null;
-}
-
-function RequirementList({ title, requirements, whenEmpty, language }: RequirementListProps) {
-  return (
-    <div>
-      <h3>{title}</h3>
-      {requirements.length === 0 ? (
-        <p className="empty">{whenEmpty}</p>
-      ) : (
-        <ul className="asks-list" aria-label={title} lang={language ?? undefined}>
-          {requirements.map((requirement) => (
-            <li key={requirement.id}>{requirement.text}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
+function summaryOf({ mustHaves, niceToHaves }: ExtractedPosting): string {
+  if (mustHaves.length + niceToHaves.length === 0) return "It asks for nothing that a CV can show.";
+  const required = mustHaves.length > 0 ? `${mustHaves.length} required` : "Nothing required";
+  const plus = niceToHaves.length > 0 ? `${niceToHaves.length} only a plus` : "nothing marked as a plus";
+  return `${required}, ${plus}`;
 }

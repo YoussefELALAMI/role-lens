@@ -1,21 +1,58 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
 
 interface CvUploaderProps {
   onFileSelected: (file: File) => void;
   isUploading: boolean;
-  /** Name of the CV that was read successfully, if any. */
+  /** Name of the CV that is being read, or that was read. */
   fileName: string | null;
+  /** Why the last file was refused, and what to do about it. */
+  error: string | null;
+  /** True when a CV is the next thing to give: its button is then the main one. */
+  isNextStep: boolean;
+  /** What is under the CV on its side of the page. A new PDF can be dropped anywhere on it. */
+  children?: ReactNode;
 }
 
-export default function CvUploader({ onFileSelected, isUploading, fileName }: CvUploaderProps) {
+export default function CvUploader({
+  onFileSelected,
+  isUploading,
+  fileName,
+  error,
+  isNextStep,
+  children,
+}: CvUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    // A file dropped beside the CV would make the browser open it, and leave the app.
+    function refuseFile(event: globalThis.DragEvent) {
+      const dragged = event.dataTransfer;
+      if (event.defaultPrevented || !dragged?.types.includes("Files")) return;
+      event.preventDefault();
+      dragged.dropEffect = "none";
+    }
+
+    window.addEventListener("dragover", refuseFile);
+    window.addEventListener("drop", refuseFile);
+    return () => {
+      window.removeEventListener("dragover", refuseFile);
+      window.removeEventListener("drop", refuseFile);
+    };
+  }, []);
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     // Clear the input so that picking the same file again still fires a change.
     event.target.value = "";
     if (file) onFileSelected(file);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    // Selected text can be dragged too.
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (!isUploading) setIsDragging(true);
   }
 
   function handleDragLeave(event: DragEvent<HTMLDivElement>) {
@@ -32,36 +69,52 @@ export default function CvUploader({ onFileSelected, isUploading, fileName }: Cv
     if (file && !isUploading) onFileSelected(file);
   }
 
-  const title = isUploading ? "Reading your CV..." : (fileName ?? "Drop your CV here");
-  const hint = fileName && !isUploading ? "Drop another PDF to replace it." : "PDF, up to 5 MB.";
-
   return (
     <div
-      className={`dropzone${isDragging ? " is-dragging" : ""}`}
-      onDragOver={(event) => {
-        event.preventDefault();
-        setIsDragging(true);
-      }}
+      className={`drop${isDragging ? " is-dragging" : ""}`}
+      onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <input
-        ref={inputRef}
-        type="file"
-        accept="application/pdf,.pdf"
-        onChange={handleChange}
-        hidden
-      />
-      <p className="dropzone-title">{title}</p>
-      <p className="dropzone-hint">{hint}</p>
-      <button
-        type="button"
-        className="btn btn-signal"
-        onClick={() => inputRef.current?.click()}
-        disabled={isUploading}
-      >
-        {isUploading ? "Uploading..." : fileName ? "Upload a different CV" : "Upload CV"}
-      </button>
+      <section aria-labelledby="cv-title">
+        <h2 id="cv-title" className="step">
+          Your CV
+        </h2>
+        <div className={`source${isUploading ? " is-working" : ""}`}>
+          <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
+            {fileName ? <path d="M11.5 2.5h-6v15h9v-12zv3h3" /> : <path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M3.5 13v3.5h13V13" />}
+          </svg>
+          {isDragging ? (
+            <p>{fileName ? "Drop it to replace this CV." : "Drop it to read it."}</p>
+          ) : error ? (
+            <p key="error" className="error" role="alert">
+              {error}
+            </p>
+          ) : (
+            <div role="status">
+              {fileName ? (
+                <p className="file-name">{fileName}</p>
+              ) : (
+                <>
+                  <p>Drop a PDF here, up to 5 MB.</p>
+                  <p className="promise">You'll see the skills it shows, each beside its line, and the text an ATS gets.</p>
+                </>
+              )}
+              {isUploading && <p>Reading its text, then its skills. This usually takes a few seconds.</p>}
+            </div>
+          )}
+          <input ref={inputRef} type="file" accept="application/pdf,.pdf" onChange={handleChange} hidden />
+          <button
+            type="button"
+            className={`btn${isNextStep ? " btn-main" : ""}`}
+            onClick={() => inputRef.current?.click()}
+            disabled={isUploading}
+          >
+            {isUploading ? "Reading your CV…" : fileName ? "Replace CV" : "Upload CV"}
+          </button>
+        </div>
+      </section>
+      {children}
     </div>
   );
 }

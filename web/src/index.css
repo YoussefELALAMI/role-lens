@@ -1,75 +1,133 @@
+/* The tokens of RoleLens. App.css uses these, and has no colour, size or space of its own. */
 :root {
-  /* The desk and the paper on it */
-  --desk: #e8ecf1;
-  --dot: #c9d1dd;
-  --sheet: #ffffff;
-  --sheet-edge: #cdd5e0;
-  --fold: #dce2eb;
-  --rule: #e4e9f1;
+  color-scheme: light;
 
-  --ink: #0f1728;
-  --muted: #5a657b;
+  /* White is what the ad and the CV say. Grey is the margin, where RoleLens writes. */
+  --page: #ffffff;
+  --margin: #f4f4f4;
 
-  /* The single accent: the lens */
-  --signal: #2d3cf5;
-  --on-signal: #ffffff;
-  --signal-soft: #e6e9ff;
+  --ink: #171717;
+  --muted: #595959;
+  --line: #d9d9d9; /* between two things */
+  --edge: #8a8a8a; /* around a field, and thin lines that must be seen */
+  --error: #b3261e;
 
-  /* The machine's view of the CV */
-  --machine: #0c1424;
-  --machine-edge: #1d2a43;
-  --machine-text: #d7e1f2;
-  --machine-dim: #6a7a98;
-  --machine-scan: #7c93ff;
+  /* The highlighter means one thing: words found in the ad or the CV. Nothing else is yellow. */
+  --mark: #ffe55a;
 
-  --danger: #c5382b;
-  --danger-bg: #fdeceb;
+  /* Two voices: RoleLens, and the words of the ad or the CV */
+  --sans: "Schibsted Grotesk", system-ui, "Segoe UI", Roboto, sans-serif;
+  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
 
-  font: 16px/1.55 "Bricolage Grotesque", system-ui, "Segoe UI", Roboto, sans-serif;
-  font-optical-sizing: auto;
-  color-scheme: light dark;
+  --small: 0.9375rem; /* RoleLens: notes, buttons, everything that is not one of the next three */
+  --text: 1.125rem; /* the documents */
+  --title: 1.75rem;
+  --headline: clamp(2.75rem, 1.5rem + 4.25vw, 4.5rem);
+
+  --leading: 1.65; /* the documents, to be read at length */
+  --leading-title: 1.1;
+  --tight: -0.02em; /* large letters need less space between them */
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
+  --space-7: 4rem;
+
+  --round: 0.875rem; /* fields and frames */
+  --round-small: 0.5rem; /* buttons and notes */
+
+  --control: 2.75rem; /* the height of a button */
+  --field: 13rem; /* the height of the box, at least */
+  --notes: 11.5rem; /* the width of the margin's text */
+  --logo: 2rem;
+  --icon: 1.25rem;
+
+  /* The space on both sides of the page, which stops growing at 108rem. */
+  --side: max(clamp(1.25rem, 3.5vw, 4rem), (100vw - 108rem) / 2);
+
+  font: 400 100%/1.45 var(--sans);
 }
 
-@media (prefers-color-scheme: dark) {
+/* Everything grows together on a wide screen, where people also sit further away */
+@media (min-width: 112.5em) {
   :root {
-    --desk: #090d14;
-    --dot: #19212f;
-    --sheet: #121926;
-    --sheet-edge: #243045;
-    --fold: #1b2536;
-    --rule: #1c2638;
-
-    --ink: #eaf0fa;
-    --muted: #93a0b8;
-
-    --signal: #8c9bff;
-    --on-signal: #0a0f1e;
-    --signal-soft: #1b2145;
-
-    --machine: #04070c;
-    --machine-edge: #1e2a40;
-
-    --danger: #ff9d92;
-    --danger-bg: #2b1716;
+    font-size: 112.5%;
   }
 }
 
-* {
+@media (min-width: 150em) {
+  :root {
+    font-size: 125%;
+  }
+}
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  min-height: 100vh;
   color: var(--ink);
-  background-color: var(--desk);
-  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
-  background-size: 22px 22px;
+  background: var(--page);
+  font-size: var(--small);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Like a highlighter pen */
-::selection {
-  color: #0f1728;
-  background: #ffe45c;
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+}
+
+p {
+  text-wrap: pretty; /* no last line with a single word */
+}
+
+ul {
+  list-style: none;
+}
+
+b {
+  font-weight: 600;
+}
+
+button,
+textarea {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  background: none;
+  border: 0;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* These only take the focus so that a screen reader starts there */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

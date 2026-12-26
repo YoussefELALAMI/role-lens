@@ -17,4 +17,10 @@ the API (`../api`) is running too.
 
 - `src/api/` — HTTP client and typed calls to the backend. No UI code here;
   pages import from this layer instead of calling `fetch` directly.
-- `src/App.tsx` — the single page: paste a job ad, see what it asks for and the saved list.
+- `src/App.tsx` — the single page: the job ad on one side, the CV on the other. It holds the state
+  and makes the calls; `src/components/` only shows what it is given.
+- `src/marks.ts` — finds in the text the words that the API returned, line by line, and what the
+  margin says beside them. `src/components/MarkedText.tsx` shows the result.
+- `src/messages.ts` — what to say when something fails, and what to do next.
+- `src/index.css` — the tokens: colours, typefaces, sizes and spaces. `src/App.css` — everything
+  else, using only those.

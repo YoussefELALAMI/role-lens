@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedPosting } from "../api/postings";
 import PostingPanel from "./PostingPanel";
 
-function postingWith(overrides: Partial<ExtractedPosting> = {}): ExtractedPosting {
-  return {
+const TEXT = "Backend Engineer\nAcme, Lyon\nAt least 3 years with Java\nKafka\nDocker is a plus";
+
+function show(overrides: Partial<ExtractedPosting> = {}) {
+  const posting: ExtractedPosting = {
     title: "Backend Engineer",
     company: "Acme",
     language: "en",
@@ -19,84 +21,99 @@ function postingWith(overrides: Partial<ExtractedPosting> = {}): ExtractedPostin
     languagesRequired: ["English", "French"],
     ...overrides,
   };
+  const { title, company } = posting;
+  const details = { id: "1", title, company, createdAt: "2026-11-05T10:00:00Z", posting };
+  return render(<PostingPanel text={TEXT} details={details} />);
 }
 
-function show(posting: ExtractedPosting | null) {
-  return render(<PostingPanel title="Backend Engineer" company="Acme" posting={posting} />);
+/** The texts of the list that comes right after an element. */
+function listAfter(element: HTMLElement): (string | null)[] {
+  const items = within(element.nextElementSibling as HTMLElement).getAllByRole("listitem");
+  return items.map((item) => item.textContent);
 }
 
-/** The value shown next to a label such as "Place". */
-function fact(label: string): HTMLElement {
-  return screen.getByText(label).nextElementSibling as HTMLElement;
+function title(): HTMLElement {
+  return screen.getByRole("heading", { level: 2 });
 }
 
 describe("PostingPanel", () => {
-  it("separates what is required from what is a plus", () => {
-    show(postingWith());
+  it("says beside each line whether it is required or only a plus", () => {
+    show();
 
-    const required = within(screen.getByRole("list", { name: "Required" })).getAllByRole("listitem");
-    expect(required.map((item) => item.textContent)).toEqual(["at least 3 years with Java", "Kafka"]);
-    const plus = within(screen.getByRole("list", { name: "A plus" })).getAllByRole("listitem");
-    expect(plus.map((item) => item.textContent)).toEqual(["Docker"]);
+    expect(screen.getAllByRole("button").map((note) => note.textContent)).toEqual([
+      "Required experience",
+      "Required technology",
+      "A plus technology",
+    ]);
+    expect(screen.getByRole("status")).toHaveTextContent("2 required, 1 only a plus");
   });
 
-  it("shows the job, the place, the remote policy, the years and the languages", () => {
-    show(postingWith());
+  it("gives the facts of the ad under its title", () => {
+    show();
 
-    expect(screen.getByText("Backend Engineer · Acme")).toBeInTheDocument();
-    expect(fact("Place")).toHaveTextContent("Lyon");
-    expect(fact("Remote work")).toHaveTextContent("Some days remote");
-    expect(fact("Years of experience")).toHaveTextContent("3 or more");
-    expect(fact("Required languages")).toHaveTextContent("English, French");
+    expect(title()).toHaveTextContent("Backend Engineer");
+    expect(listAfter(title())).toEqual([
+      "Acme",
+      "Lyon",
+      "some days remote",
+      "3 years of experience or more",
+      "English and French required",
+    ]);
+    expect(screen.queryByText("Not stated")).not.toBeInTheDocument();
   });
 
-  it("says when the ad does not give a fact, instead of guessing", () => {
-    show(postingWith({ location: null, remote: null, yearsRequired: null, languagesRequired: [] }));
+  it("says what the ad does not state, instead of guessing", () => {
+    show({ company: null, location: null, remote: null, yearsRequired: null, languagesRequired: [] });
 
-    expect(fact("Place")).toHaveTextContent("Not found in the ad");
-    expect(fact("Remote work")).toHaveTextContent("Not found in the ad");
-    // The ad may still ask for "solid experience", or count a language as a plus.
-    expect(fact("Years of experience")).toHaveTextContent("No number given");
-    expect(fact("Required languages")).toHaveTextContent("None named");
+    expect(listAfter(screen.getByText("Not stated"))).toEqual([
+      "company",
+      "place",
+      "remote work",
+      "years of experience",
+      "required language",
+    ]);
   });
 
   it.each([
-    [0, "None needed"],
-    [1, "1 or more"],
-    [5, "5 or more"],
-  ])("words %i years of experience as %s", (years, words) => {
-    show(postingWith({ yearsRequired: years }));
+    [0, "no experience needed"],
+    [1, "1 year of experience or more"],
+    [5, "5 years of experience or more"],
+  ])("words %i years as: %s", (years, words) => {
+    show({ yearsRequired: years });
 
-    expect(fact("Years of experience")).toHaveTextContent(words);
+    expect(screen.getByText(words)).toBeInTheDocument();
   });
 
-  it("says so when a list is empty", () => {
-    show(postingWith({ mustHaves: [], niceToHaves: [] }));
+  it.each([
+    [{ niceToHaves: [] }, "2 required, nothing marked as a plus"],
+    [{ mustHaves: [] }, "Nothing required, 1 only a plus"],
+    [{ mustHaves: [], niceToHaves: [] }, "It asks for nothing that a CV can show."],
+  ])("says so when a list is empty (%o)", (overrides, words) => {
+    show(overrides);
 
-    expect(screen.queryByRole("list")).toBeNull();
-    expect(screen.getByText("Nothing that a CV can show.")).toBeInTheDocument();
-    expect(screen.getByText("Nothing marked as a plus.")).toBeInTheDocument();
+    expect(screen.getByRole("status").textContent).toBe(words);
   });
 
-  it("keeps the ad's language on the quoted requirements", () => {
-    show(postingWith({ language: "fr" }));
+  it("keeps the ad's language on the words it quotes", () => {
+    show({ language: "fr" });
 
-    expect(screen.getByRole("list", { name: "Required" })).toHaveAttribute("lang", "fr");
+    expect(title()).toHaveAttribute("lang", "fr");
+    expect(screen.getByText("Acme, Lyon")).toHaveAttribute("lang", "fr");
   });
 
-  it("says the ad is saved but could not be read when there is no reading", () => {
-    show(null);
+  it("says so when the ad has no title", () => {
+    show({ title: null });
 
-    expect(screen.getByText(/could not be read this time/)).toBeInTheDocument();
-    expect(screen.queryByRole("list")).toBeNull();
+    expect(title()).toHaveTextContent("(untitled)");
   });
 
-  it("shows a requirement that looks like HTML as plain text", () => {
-    const { container } = show(
-      postingWith({ mustHaves: [{ id: "R1", type: "knowledge", text: "<img src=x onerror=alert(1)>" }] }),
-    );
+  it("shows the text at once while it is being read, without any note yet", () => {
+    render(<PostingPanel text={TEXT} details={null} />);
 
-    expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(title()).toHaveTextContent("Reading the job ad…");
+    expect(screen.getByText("At least 3 years with Java")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Looking for what it requires.");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not stated")).not.toBeInTheDocument();
   });
 });
