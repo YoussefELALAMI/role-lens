@@ -1,26 +1,56 @@
 # RoleLens web
 
-React + Vite frontend for RoleLens.
+The page of RoleLens, in React and TypeScript. It takes a job ad and a CV, sends them to the API, and highlights in each text what the API found.
 
-## Running
+It only talks to the API, through addresses that start with `/api`. In development, Vite passes them on to `http://localhost:8081`
+([vite.config.ts](vite.config.ts)); in Docker, nginx does ([nginx.conf](nginx.conf)).
+
+## Run it
+
+You need Node 24, or 22.13 and later in the 22 line. From this folder:
 
 ```bash
 npm install
 npm run dev
 ```
 
-The dev server runs on Vite's default port and proxies `/api/*` requests to
-the backend at `http://localhost:8081` (see `vite.config.ts`), so make sure
-the API (`../api`) is running too.
+Vite prints the address of the page. Start [the API](../api/README.md) too: without it, the page opens but can't read anything.
 
-## Structure
+| Command | What it does |
+|---|---|
+| `npm run dev` | The page, updated at each change |
+| `npm test` | All the tests, once |
+| `npm run test:watch` | The tests, again at each change |
+| `npm run lint` | The style and common mistakes |
+| `npm run build` | Checks the types, then builds `dist/` |
+| `npm run preview` | Serves `dist/`, to look at the built page |
 
-- `src/api/` — HTTP client and typed calls to the backend. No UI code here;
-  pages import from this layer instead of calling `fetch` directly.
-- `src/App.tsx` — the single page: the job ad on one side, the CV on the other. It holds the state
-  and makes the calls; `src/components/` only shows what it is given.
-- `src/marks.ts` — finds in the text the words that the API returned, line by line, and what the
-  margin says beside them. `src/components/MarkedText.tsx` shows the result.
-- `src/messages.ts` — what to say when something fails, and what to do next.
-- `src/index.css` — the tokens: colours, typefaces, sizes and spaces. `src/App.css` — everything
-  else, using only those.
+## Where things are
+
+```
+src/
+  main.tsx        starts React
+  App.tsx         the page: its state, its calls, what each side shows
+  components/     the pieces of the page: they show what App gives them
+  marks.ts        finds the words of each finding in a text
+  messages.ts     what to say when something fails, and what to do next
+  focus.ts        moves the keyboard to a new result
+  api/            the only code that calls the API, and the types of its answers
+  index.css       colours, sizes and spaces, named once
+  App.css         the layout, which uses those names
+  test/setup.ts   what the tests need before they start
+```
+
+Tests are next to the file they test: `marks.ts` and `marks.test.ts`.
+
+The files to read first are `App.tsx`, then `marks.ts` and `components/MarkedText.tsx`: together they are the path from a click to a highlighted text.
+
+## Three rules
+
+- **Components don't call the API.** `App` does, through `api/`.
+- **Yellow means one thing:** words found in the ad or the CV.
+- **`App.css` has no colour, size or space of its own.** A new one gets a name in `index.css` first.
+
+## Learn more
+
+[Frontend guide](../docs/frontend.md) · [How the page is tested](../docs/testing.md#the-page) · [Decisions](../docs/decisions.md#the-page)

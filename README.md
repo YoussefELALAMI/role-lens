@@ -1,2 +1,173 @@
-# role-lens
-RoleLens · See exactly where you stand. One click on a job ad → see how your CV matches each requirement → fix what an ATS would miss → rehearse an HR or technical interview built from the ad, the company and your CV → get a score and a prep plan.
+# RoleLens
+
+[![CI](https://github.com/YoussefELALAMI/role-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/YoussefELALAMI/role-lens/actions/workflows/ci.yml)
+
+**See exactly where you stand.** Paste a job ad and upload your CV. RoleLens highlights, in the ad's own
+text, what the job requires and what is only a plus. In the text of your CV, it highlights the words that
+show each skill.
+
+![An ad on the left and a CV on the right. The requirements and the skills are highlighted in the texts, and notes in the middle say what they are](docs/images/result.png)
+
+<sub>The running app, with an invented ad and an invented CV.</sub>
+
+> **Status: work in progress.** RoleLens reads job ads and CVs. It doesn't compare them yet: there is no
+> match report and no score. See [what works today](#what-works-today).
+
+## Why
+
+A job ad mixes what is required, what would be nice and a lot of text that asks for nothing. RoleLens is
+for people who apply for jobs and want to see the difference before they answer.
+
+A language model does the reading, and it can invent things. So one rule shapes the code:
+**the model reads, the code decides.** What the model answers is checked against the original text:
+
+- a requirement is dropped when one of its words is not in the ad (small words such as "of" don't count);
+- a skill is dropped when the line that should prove it is not in the CV;
+- a company or a place that is not in the ad is shown as "Not stated".
+
+The check has limits, for example the dates of a CV. They are listed in
+[what it can't see](docs/reading-with-a-model.md#what-the-check-cant-see).
+
+## What works today
+
+| Area | Status | What it does |
+|---|---|---|
+| Reading a job ad | Done | Company, place, remote work, years, languages, what is required and what is only a plus, from an ad pasted in English or French |
+| Reading a CV | Partial | The text of a PDF and the skills it proves. Jobs, education and languages are read and stored, but not shown |
+| Highlighted page | Done | Marks in the text and notes in the margin, on a phone or a wide screen |
+| Saved job ads | Partial | Listed, but a saved ad can't be opened again |
+| Match between an ad and a CV | Not started | The next step |
+| CV readiness checks (ATS), mock interview, accounts, browser extension | Not started | Later |
+
+The full picture, with known problems and technical debt, is in [status](docs/status.md).
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>React page"]
+    web["web<br/>nginx, port 3000"]
+    api["api<br/>Spring Boot, port 8081"]
+    db[("postgres<br/>PostgreSQL 17, port 5433")]
+    mistral["Mistral API<br/>language model"]
+
+    browser -->|"page and /api calls"| web
+    web -->|"/api"| api
+    api -->|"SQL"| db
+    api -->|"text of an ad or a CV"| mistral
+```
+
+The browser only talks to nginx, which serves the page and passes `/api` calls to the API. The API is the
+only part that reaches the database and the model. `web`, `api` and `postgres` are the containers of
+[docker-compose.yml](docker-compose.yml).
+
+| Part | Technology | Role |
+|---|---|---|
+| [web/](web/) | React 19, TypeScript 6, Vite 8, plain CSS | The page: input, highlights, messages |
+| [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
+| Database | PostgreSQL 17, Flyway | Ads, texts of CVs and what was read in them |
+| Model | Mistral, `mistral-small-2603` | Reads one text and answers in a fixed JSON shape |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 197 tests for the API, 135 for the page |
+| CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page, at every push |
+
+## Run it
+
+You need Docker with Compose, and a [Mistral API key](https://console.mistral.ai/) to have the texts read.
+
+1. Create a file named `.env` at the root of the repository. Git ignores it.
+
+   ```
+   MISTRAL_API_KEY=your-key
+   ```
+
+2. Start everything:
+
+   ```bash
+   docker compose up --build
+   ```
+
+3. Open <http://localhost:3000>. To try it without looking for an ad, paste the one of the
+   [walkthrough](docs/walkthrough.md#the-ad).
+
+Without a key the app still runs: ads and CVs are saved, but nothing is highlighted. `docker compose down`
+stops everything and keeps your data.
+
+> **Keep it on your own computer.** There are no accounts: anyone who can reach the app sees the same saved
+> ads. The text of each CV is stored unencrypted in the database (the PDF is not kept), and texts are sent
+> to Mistral to be read.
+
+## Develop
+
+You need Java 21, Node 24 (or 22.13 and later in the 22 line), and Docker for the database and the API tests.
+
+In a first terminal, the database and the API, on ports 5433 and 8081:
+
+```bash
+docker compose up -d postgres
+cd api
+./mvnw spring-boot:run
+```
+
+In a second one, the page. Vite prints its address:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+- On Windows, use `.\mvnw.cmd` instead of `./mvnw`. On Linux and macOS, run `chmod +x api/mvnw` once.
+- The API in Docker uses port 8081 too. If it is running, stop it first: `docker compose stop api`.
+- Only Docker Compose reads `.env`. To have texts read here, set `MISTRAL_API_KEY` in the first terminal.
+- The other settings are in [architecture](docs/architecture.md#configuration).
+
+Before a push, run the same checks as CI, plus the lint, which CI doesn't run:
+
+| Folder | Command | What it checks |
+|---|---|---|
+| `api` | `./mvnw verify` | All the tests. Needs Docker, and `MISTRAL_API_KEY` must not be set in that terminal |
+| `web` | `npm test` | All the tests |
+| `web` | `npm run build` | The types, then the build |
+| `web` | `npm run lint` | The style and common mistakes |
+
+Work happens on `main`. The message of a commit starts with `feat:`, `fix:`, `test:`, `docs:`, `ci:` or `chore:`.
+
+## Project structure
+
+```
+api/                 the Spring Boot API
+  src/main/java/       com.rolelens.api.job: controller, service, repository, entity, dto...
+  src/main/resources/  settings, database migrations, and the prompts sent to the model
+web/                 the React page
+  src/                 App.tsx (state and calls), components/, api/, marks.ts (the highlights)
+docs/                the guides
+extension/           reserved for a browser extension, empty for now
+docker-compose.yml   the database, the API and the page together
+```
+
+## Documentation
+
+| Page | What it explains |
+|---|---|
+| [Walkthrough](docs/walkthrough.md) | One ad and one CV, step by step, with real output. **Start here** |
+| [Architecture](docs/architecture.md) | The parts, the data, the configuration, the security |
+| [Reading a text with a model](docs/reading-with-a-model.md) | Prompts, schemas, retries, and the check of the answers |
+| [Backend](docs/backend.md), [Frontend](docs/frontend.md), [Database](docs/database.md) | Each part from the inside |
+| [Testing](docs/testing.md) | What the tests prove, and whether this is BDD |
+| [Decisions](docs/decisions.md) | Why each choice was made, and what it costs |
+| [Status](docs/status.md) | What works, what is missing, what is fragile |
+
+The [docs folder](docs/README.md) has a reading order and a glossary. Each part also has its own README:
+[api](api/README.md), [web](web/README.md), [extension](extension/README.md).
+
+## Roadmap
+
+1. **Match report:** each must-have covered, partly covered or missing, with the line of the CV that proves it.
+2. **Evaluation:** compare the reports with a person's own verdicts on real ads.
+3. **First version online.**
+
+Later: CV readiness checks, a mock interview built from the ad, accounts and a browser extension.
+
+## Licence
+
+No licence has been chosen yet, so the code can be read here but not reused.

@@ -1,0 +1,81 @@
+# RoleLens API
+
+A Spring Boot application that receives job ads and CVs, has them read by a language model, checks what the model answered, and stores the result. It is the only part
+of RoleLens that talks to the database and to the model.
+
+It talks to:
+
+- **the page** ([web/](../web/)), over HTTP under `/api`;
+- **PostgreSQL**, on port 5433 in development;
+- **Mistral**, over HTTPS, with a key from `MISTRAL_API_KEY`.
+
+## Run it
+
+You need Java 21 and Docker. From this folder:
+
+```bash
+docker compose -f ../docker-compose.yml up -d postgres   # the database
+./mvnw spring-boot:run                                   # the API, on port 8081
+```
+
+On Windows, use `.\mvnw.cmd` instead of `./mvnw`. On Linux and macOS, run `chmod +x mvnw` once.
+
+To have texts read, set `MISTRAL_API_KEY` in this terminal first. Without it, ads and CVs are saved but not read. All settings are in
+[application.properties](src/main/resources/application.properties), and explained in [architecture](../docs/architecture.md#configuration).
+
+To try something without touching your data, start it on a temporary database, deleted when you stop it:
+
+```bash
+./mvnw spring-boot:test-run
+```
+
+Check that it answers: <http://localhost:8081/actuator/health>.
+
+## Endpoints
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/postings` | Saves a job ad and returns what it asks for |
+| `GET /api/postings` | Lists the saved ads |
+| `POST /api/cv` | Receives a PDF, returns its text and the skills it shows |
+
+```bash
+curl http://localhost:8081/api/postings
+
+curl -F "file=@cv.pdf;type=application/pdf" http://localhost:8081/api/cv
+```
+
+Bodies, statuses and error messages: [backend guide](../docs/backend.md#endpoints).
+
+## Where things are
+
+```
+src/main/java/com/rolelens/api/job/
+  controller/   HTTP in and out
+  service/      the workflows, the calls to the model, the checks
+  repository/   database access
+  entity/       one class per table
+  dto/          what travels: requests, answers, readings
+  enums/        fixed lists of values
+  utilities/    small functions: fingerprint, months of experience, first title
+  exception/    errors, and how they leave the API
+src/main/resources/
+  application.properties
+  db/migration/   the tables, one SQL file per change
+  prompts/        the instructions and the JSON schemas sent to the model
+src/test/java/    the tests, and support/ with the fake models and the PDF maker
+```
+
+The classes to read first are `JobPostingService`, then `PostingAnalysisService`, `MistralClient` and `PostingGrounding`: together they are the whole path of an ad.
+
+## Test it
+
+```bash
+./mvnw verify   # unit and integration tests, about a minute
+```
+
+Docker must be running, because the tests start their own PostgreSQL. Leave `MISTRAL_API_KEY` unset in that terminal. More in [testing](../docs/testing.md).
+
+## Learn more
+
+[Backend](../docs/backend.md) · [Reading a text with a model](../docs/reading-with-a-model.md) · [Database](../docs/database.md) · [Decisions](../docs/decisions.md)
