@@ -227,18 +227,20 @@ the text.
 
 **The same question can get another answer**, even at temperature 0:
 
-- The same CV sent three times gave 12, 11 and 12 skills. MySQL was missing the second time.
+- The same CV sent three times gave 12, 11 and 12 skills in the model's answer, and 10, 9 and 10 after the checks. MySQL was
+  missing the second time.
 - "No degree required" got the label `not_needed` three times out of four, and `required` once. The rule in Java gave the same
   result each time.
 
 **A detail can change the answer.** One ad was read eight times: four with Unix line endings in the instructions file, four with
 Windows ones. The words were the same. "Java and Spring Boot" stayed one requirement all four times with the first, and was split
-in two all four times with the second. Git can change these line endings when it copies the files, and nothing in the repository
-prevents it yet: see [status](status.md).
+in two all four times with the second. On Windows, Git can change these line endings when it copies the files, so a rule in
+[.gitattributes](../api/.gitattributes) keeps the Unix ones on every computer.
 
 ## Changing a prompt
 
-1. Edit the file in [prompts/](../api/src/main/resources/prompts/). Keep Unix line endings.
+1. Edit the file in [prompts/](../api/src/main/resources/prompts/). Keep Unix line endings: the rule above covers what Git
+   does, not what an editor saves.
 2. Raise `PROMPT_VERSION` in
    [MistralPostingExtractor](../api/src/main/java/com/rolelens/api/job/service/MistralPostingExtractor.java) or
    [MistralProfileExtractor](../api/src/main/java/com/rolelens/api/job/service/MistralProfileExtractor.java).

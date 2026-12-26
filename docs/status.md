@@ -37,8 +37,7 @@ Each was seen while running the app or by reading the code, as noted.
 
 | Problem | Effect | How it is known |
 |---|---|---|
-| The line endings of the prompt files are not fixed. Git can turn them into Windows ones on a new copy of the project | The model gets other instructions under the same version, and answers differently: one ad gave another list of requirements in 4 readings out of 4 | Tested |
-| The model isn't steady, even at temperature 0 | The same CV gave 10, 9 and 10 skills in three uploads | Tested |
+| The model isn't steady, even at temperature 0 | Three uploads of the same CV kept 10, 9 and 10 skills | Tested |
 | A skill that only stands in a list can be dropped | Docker and Git were missing for a CV that names them | Tested |
 | `yearsRequired` and `remote` of an ad are not checked against it | A wrong number would be shown as a fact | Read in `PostingGrounding` |
 | Jobs, dates, education and languages of a CV are not checked | They are stored, and the months of experience come from them. Not shown yet | Read in `ProfileGrounding`, seen in the example |
@@ -109,8 +108,7 @@ records themselves, which are kept outside the repository and only summed up in 
 
 Small changes that would prevent a real problem:
 
-1. Fix the line endings of the prompt files with one line in `api/.gitattributes`: `src/main/resources/prompts/* text eol=lf`.
-2. Check the dates of a CV and the years of an ad before the match relies on them.
-3. Handle two uploads of the same CV as `JobPostingService.insert` does for ads.
-4. Compare the CV's schema with its record in a test, as for ads.
-5. Use the same version of PostgreSQL in the tests and in Docker Compose.
+1. Check the dates of a CV and the years of an ad before the match relies on them.
+2. Handle two uploads of the same CV as `JobPostingService.insert` does for ads.
+3. Compare the CV's schema with its record in a test, as for ads.
+4. Use the same version of PostgreSQL in the tests and in Docker Compose.
