@@ -14,16 +14,27 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Why.** A model can add something that isn't in the text. A rule in Java gives the same result every time, and has a test.
 - **Instead of:** trusting the answer (simplest, but nobody would know what is invented); asking a second model to check the first (costs twice, and can be wrong too);
   finding everything with rules (steady, but there are too many ways to write a requirement).
-- **Price.** True things are lost when the proof is weak: a skill that only stands in a list can be dropped. And the check doesn't cover everything: see
+- **Price.** What the code must know is written by hand: the rules, and a table of names. And the check doesn't cover everything: see
   [what it can't see](reading-with-a-model.md#what-the-check-cant-see).
 
-### An ad is checked word by word, a CV by exact quote
+### An ad is checked word by word, a CV name by name
 
-- **Choice.** Every word of a requirement must be in the ad. A skill needs a whole line of the CV.
-- **Why.** The Javadoc of `PostingGrounding` gives it: "Git, Docker and Kubernetes" must give three requirements, and none of them is a sentence of the ad. A CV is a proof,
-  so the bar is higher.
-- **Instead of:** the same rule for both. An exact quote would lose real requirements; a word check would accept a skill named once in a list.
-- **Price.** Two rules to know, and the one for ads can't tell that words come from different places.
+- **Choice.** Every word of a requirement must be somewhere in the ad. The words of a skill must follow each other in the CV, and the code finds the line that shows it.
+- **Why.** The Javadoc of `PostingGrounding` gives it for ads: "Git, Docker and Kubernetes" must give three requirements, and none of them is a sentence of the ad. A skill is a
+  name, so it can be looked for as it is.
+- **Instead of:** a line copied by the model as the proof of each skill, which was the rule until 27 December 2026. For a skill that stands in a list, the model often gave the bare
+  name instead of the line, and the skill was dropped although the CV names it.
+- **Price.** Two rules to know. The one for ads can't tell that words come from different places. The one for CVs says that a name is there, not that the person used it: the line shown
+  beside it lets the reader judge.
+
+### A table of usual names
+
+- **Choice.** [TechnologyNames](../api/src/main/java/com/rolelens/api/job/utilities/TechnologyNames.java) knows the usual names of technologies: other spellings, the tools of each kind, the
+  ones that do the same job. It completes the skills of a CV and compares the names in a match.
+- **Why.** The model misses a name now and then: some in one reading out of three, others in all of them. A table gives the same answer every time.
+- **Instead of:** asking the model twice and putting the answers together (twice the price, and still no guarantee); only longer instructions (tried: more names found in some CVs, fewer in
+  others).
+- **Price.** It must be kept up to date by hand, and it only helps for the names it has. A name that means something else too, such as "Go" or "Express", needs a rule of its own.
 
 ## The model
 
@@ -33,13 +44,13 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Why.** CVs are personal data. In the record, Mistral was the only candidate that processes them in the European Union by default, with enough quality and speed and a low
   price.
 - **Instead of:** a larger Mistral model, or the models of Anthropic or OpenAI. They stay possible: only
-  [MistralClient](../api/src/main/java/com/rolelens/api/job/service/MistralClient.java) knows the format of the request, and the services only know two interfaces. The record asked
-  for these interfaces for that reason.
+  [MistralClient](../api/src/main/java/com/rolelens/api/job/service/MistralClient.java) knows the format of the request, and the services only know three interfaces. The record asked
+  for such interfaces for that reason.
 - **Price.** The app depends on an outside service. The record planned a larger model for the hard cases; the code has one model.
 
 ### Spring's own HTTP client, no AI library
 
-- **Choice.** `RestClient` sends the request. One class of about 240 lines handles the schema, the second try and the logs.
+- **Choice.** `RestClient` sends the request. One class of about 260 lines handles the schema, the second try and the logs.
 - **Why.** Not written. ADR-002 preferred Mistral's own client or Spring AI.
 - **What it gives.** No extra dependency, a request that can be read in one place, and tests with a fake server.
 - **Price.** What a library would bring must be written by hand.
@@ -49,7 +60,7 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Choice.** Mistral gets a JSON schema, and Bean Validation checks the answer again. A wrong answer gets one more try with the list of problems.
 - **Why.** ADR-002 asked for an answer in JSON every time, a strict check on our side and a single retry. The schema can't express every rule, such as the order of two dates.
 - **Instead of:** asking for "JSON" in the prompt and repairing what comes back.
-- **Price.** The shape is written twice, in the schema and in the records. For ads a test keeps them equal; for CVs nothing does.
+- **Price.** The shape is written twice, in the schema and in the records. A test keeps them equal, for ads, CVs and matches.
 
 ## The workflow
 
@@ -57,8 +68,8 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 
 - **Choice.** The browser waits while the model reads.
 - **Why.** For a CV, the first design gives the reason: one call to the model, from a page that stays open. For an ad, it planned an answer at once (`202`) and a job in the
-  background, because the ad would come from the popup of an extension, which closes at any click, and because a match needs more calls. Neither the extension nor the match exists
-  yet, and an ad is read like a CV.
+  background, because the ad would come from the popup of an extension, which closes at any click, and because it expected a match to need more calls. The extension doesn't exist yet, and the
+  match needs one call, so everything is answered in the same request.
 - **What it gives.** One request, one answer. No queue, no status to ask for again and again, nothing to resume after a restart.
 - **Price.** The person waits, usually a few seconds and at most a minute. The web server must allow it (`proxy_read_timeout 75s`). A report that needs several calls would be too
   slow for this.
@@ -73,7 +84,7 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 
 - **Choice.** A SHA-256 fingerprint of the cleaned text finds the ad again, and its findings are reused.
 - **Why.** No second call for the same question, and no double in the list.
-- **Price.** One changed word makes a new ad. The CV works in the same way on the bytes of the file, but it is read again each time.
+- **Price.** One changed word makes a new ad. The CV works in the same way on the bytes of the file, but it is read again at each upload.
 
 ### Ads are pasted, never fetched
 
@@ -84,6 +95,39 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
   that always works. Only the paste is built. `Source` has values for the others (`PAGE`, `GREENHOUSE`, `LEVER`), and nothing uses them.
 - **Price.** A copy and a paste for each ad, often with menus and cookie banners in the text. The prompt has a rule for that.
 
+## The match
+
+### The code compares first, the model answers the rest
+
+- **Choice.** The code settles what it can compare by itself: the names of technologies, the levels of languages, the years. For the rest, the model gives a line of the CV and a few
+  words of it, and Java looks for them.
+- **Why.** The first prompt asked for the verdict and got wrong ones, such as Node.js covered by Spring Boot. A comparison in Java gives the same result every time, and has a test.
+- **Instead of:** the verdict with a quote, which was tried first; a separate list in the answer for the technologies, which the model mixed up with the other one in 31 answers out of 51;
+  or Java alone, which can't tell that "Wrote integration tests" shows "write automated tests".
+- **Price.** A table to keep up to date: other names, the tools of each kind, and which ones do the same job. Another tool that isn't in it counts for nothing, even when it does the
+  same job.
+
+### The text of the CV, not its profile
+
+- **Choice.** The requirements are compared with the whole text. The profile only gives the jobs, and the languages with their levels.
+- **Why.** The profile has the names of the skills. The text also says what was done with them, and every quote can be checked in it.
+- **Price.** The CV is sent once more, contact details included.
+
+### Weights by kind of requirement
+
+- **Choice.** Experience, a degree or a language counts 2, a technology or something to know 1.5, a plus 1.
+- **Why.** An ad rarely says which must-have matters most, and its kind is already known. The same ad always gets the same weights.
+- **Instead of:** asking the model how much each one matters, or giving them all the same weight.
+- **Price.** It is a rule of thumb. For some jobs, a language matters less than the main technology.
+
+### Under half of the years is a knock-out
+
+- **Choice.** All the years asked for: covered. Half or more: partly covered. Under half: a knock-out, shown apart from the score.
+- **Why.** With 3 years, an ad that asks for 4 is still worth a try: that gap should cost points, not rule the ad out. A knock-out tells people not to apply, so it needs certainty: dates that the CV
+  has, in their most generous reading.
+- **Instead of:** a knock-out as soon as one month is missing, or never.
+- **Price.** Half is a line drawn by hand: 2 years for 4 is partly covered, and 1 year 11 months is a knock-out.
+
 ## The data
 
 ### PDFBox extracts the text of the CV
@@ -93,18 +137,18 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Instead of:** Apache Tika, which also reads Word files but is bigger and has the same problem with the order of the text; or sending the PDF to the model, which would give no text to
   show and nothing to check the quotes against.
 - **Price.** A CV in columns can come out in a strange order, and a scan has no text at all. PDFBox's own order is kept on purpose: the record warns that sorting the text by position can
-  mix two columns line by line.
+  mix two columns line by line. With some fonts, it also glued two lines into one. `CvTextStripper`, a small class on top of PDFBox, corrects that.
 
 ### The PDF is not kept
 
 - **Choice.** Only the text, the name and the fingerprint of the file are stored.
 - **Why.** ADR-003 planned to keep the file, and the first design changed that: everything the page shows comes from the text, the person still has the file, and without it
   there is no photo to protect.
-- **Price.** If the extraction improves, the person must upload the CV again.
+- **Price.** When the extraction improves, the person must upload the CV again. The page says so when an older prompt read the CV.
 
 ### Findings as JSON documents, in PostgreSQL
 
-- **Choice.** `extracted` and `profile` are `jsonb` columns.
+- **Choice.** `extracted`, `profile` and `result` are `jsonb` columns.
 - **Why.** Not written in the repository. The effects are in [database](database.md#why-json-in-some-columns).
 - **Instead of:** one table per kind of finding, which the database could check, but which would need a migration at each change of shape.
 
@@ -122,13 +166,28 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Choice.** The API returns the words of a finding, and `marks.ts` finds their place.
 - **Why.** Written in the commit that added it: the API returns the words but not their place.
 - **Instead of:** computing the positions in Java, where the text also is.
-- **Price.** The definition of a word exists twice, in `PostingGrounding.WORD` and in `splitWords`. If one changes, the other must follow, and no test compares them.
+- **Price.** The definition of a word exists twice, in `Words.WORD` and in `splitWords`. If one changes, the other must follow, and no test compares them.
+
+### The report beside the CV
+
+- **Choice.** On a wide screen, the report takes the place of the ad, on the left, and the CV stays on the right. A switch brings the ad back.
+- **Why.** The report is about the CV: a click on a requirement shows the line that proves it, without losing the report.
+- **Instead of:** a report over the whole page, easier to scan, but with the CV on another screen; or notes in the margin of the ad, where the missing points would be spread along
+  the text.
+- **Price.** The ad and its report are never on screen together. On a phone, the three views show one at a time.
+
+### The comparison starts by itself
+
+- **Choice.** No button: as soon as there are an ad and a CV, the page asks for the report.
+- **Why.** It is what the person came for. The same comparison costs nothing the second time, because the report is saved.
+- **Instead of:** a button "Compare", which was missing at first: the API could compare, and nothing on the page said so.
+- **Price.** One call to the model for each new pair of an ad and a CV, even if nobody reads the report.
 
 ### One page, React alone, plain CSS
 
 - **Choice.** No router, no state library, no component library.
 - **Why.** Not written. With one screen, there is no address to manage and no state to share between distant components.
-- **Price.** A result has no address: it can't be reopened or shared. A router is needed as soon as a saved ad can be opened.
+- **Price.** A result has no address: reloading the page goes back to the start, and a report can't be shared with a link. A saved ad can still be opened from the list.
 
 ### One address for the page and the API
 
@@ -159,7 +218,6 @@ The records and the first design describe a larger application. This is what dif
 | Errors with a code (`problem+json`) | `{"message": "…"}` |
 | A larger model for the hard cases | One model, two tries |
 | Reading the links of the PDF | Not read. `cv.links` stays empty |
-| Cleaning the text of a CV before checking it: Unicode, words cut at the end of a line | Only capitals and spaces are ignored |
 | `415` or `422` for a file that can't be read, with a code | `400`, with a sentence |
 | Reading ads from career sites too | Paste only |
-| Tables for reports, interviews and calls to the model | Three tables: ads, CVs, profiles |
+| Tables for interviews and calls to the model | Four tables: ads, CVs, profiles, match reports |

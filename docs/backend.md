@@ -1,6 +1,6 @@
 # Backend
 
-The API is one Spring Boot 4 application in Java 21. It has three endpoints and two workflows. This guide shows
+The API is one Spring Boot 4 application in Java 21. It has seven endpoints and three workflows. This guide shows
 how the code is organised, what happens to a request, and what each class is responsible for. The part that talks
 to the model has its own guide: [reading a text with a model](reading-with-a-model.md).
 
@@ -15,7 +15,7 @@ flowchart TD
     repository["repository<br/>database access"]
     entity["entity<br/>one class per table"]
     dto["dto<br/>data that travels"]
-    utilities["utilities<br/>small pure functions"]
+    utilities["utilities<br/>texts, names, dates, points"]
     exception["exception<br/>errors"]
     enums["enums<br/>fixed lists of values"]
 
@@ -33,26 +33,29 @@ flowchart TD
     dto --> entity
     dto --> enums
     utilities --> dto
+    utilities --> enums
 ```
 
 **How to read it.** An arrow means "imports". Everything points down: a service never knows a controller, and an
-entity never knows a service. `dto` points to `entity` because `PostingResponse` and `PostingDetails` build
-themselves from a row.
+entity never knows a service. `dto` points to `entity` because `PostingResponse`, `PostingDetails` and `MatchDetails`
+build themselves from a row.
 
-The code is cut by technical role, not by feature: the classes for ads and for CVs sit side by side in each package.
+The code is cut by technical role, not by feature: the classes for ads, CVs and matches sit side by side in each package.
 
 | Package | Classes | Role |
 |---|---|---|
-| `controller` | `JobPostingController`, `CvController` | Turn a request into a call, and a result into a status and a body |
-| `service` | `JobPostingService`, `PostingAnalysisService`, `CvService`, `CvAnalysisService` | Run the workflows |
-| `service` | `PostingGrounding`, `ProfileGrounding` | Check what the model answered |
-| `service` | `PostingExtractor`, `ProfileExtractor`, their Mistral versions, `MistralClient`, `ModelPrompt` | Ask the model |
-| `repository` | `JobPostingRepository`, `CvRepository`, `CvProfileRepository` | Read and write rows |
-| `entity` | `JobPosting`, `Cv`, `CvProfileEntity` | The Java side of the three tables |
-| `dto` | `CreatePostingRequest`, `PostingResponse`, `PostingDetails`, `CvUploadResponse` | What the page sends and gets |
-| `dto` | `PostingReading`, `ExtractedPosting`, `CvProfile`, `CvDate`, `CvAnalysisResult` | What was read in a text |
-| `enums` | `Source`, `ExtractionStatus`, `RequirementType`, `RemotePolicy` | Values that can only be one of a list |
-| `utilities` | `ContentHasher`, `ControlCharacters`, `ExperienceMonths`, `PostingTitleExtractor` | Functions that need no other object |
+| `controller` | `JobPostingController`, `CvController`, `MatchController` | Turn a request into a call, and a result into a status and a body |
+| `service` | `JobPostingService`, `PostingAnalysisService`, `CvService`, `CvAnalysisService`, `MatchService` | Run the workflows |
+| `service` | `PostingGrounding`, `ProfileGrounding`, `MatchGrounding` | Check what the model answered |
+| `service` | `PostingExtractor`, `ProfileExtractor`, `Matcher`, their Mistral versions, `MistralClient`, `ModelPrompt` | Ask the model |
+| `repository` | `JobPostingRepository`, `CvRepository`, `CvProfileRepository`, `MatchReportRepository` | Read and write rows |
+| `entity` | `JobPosting`, `Cv`, `CvProfileEntity`, `MatchReport` | The Java side of the four tables |
+| `dto` | `CreatePostingRequest`, `PostingResponse`, `PostingDetails`, `CvDetails`, `MatchDetails` | What travels between the API and its caller |
+| `dto` | `PostingReading`, `ExtractedPosting`, `CvReading`, `CvProfile`, `CvDate`, `CvAnalysisResult`, `MatchReading`, `MatchResult` | What was read in a text, and what was decided |
+| `enums` | `Source`, `ExtractionStatus`, `RequirementType`, `RemotePolicy`, `MatchStatus`, `KnockoutRule` | Values that can only be one of a list |
+| `utilities` | `CvTextStripper`, `ControlCharacters`, `ContentHasher`, `PostingTitleExtractor` | Prepare a text: take it out of a PDF, clean it, give it a fingerprint and a first title |
+| `utilities` | `Words`, `CvText`, `CvTechnologies`, `TechnologyNames`, `SpokenLanguages` | Find words, technologies and languages in a text |
+| `utilities` | `ExperienceMonths`, `RequiredExperience`, `LanguageLevel`, `FitScore` | Count the months, the years, the levels and the points |
 | `exception` | `ApiExceptionHandler`, `ModelProcessingException` | Errors, and how they leave the API |
 
 ## How the objects find each other
@@ -69,10 +72,14 @@ classDiagram
     class JobPostingController {
         +create(request)
         +findAll()
+        +find(id)
+        +delete(id)
     }
     class JobPostingService {
         +create(request) SavedPosting
         +findAll() List~PostingResponse~
+        +find(id) PostingDetails
+        +delete(id)
     }
     class PostingAnalysisService {
         needsReading(posting) boolean
@@ -103,14 +110,16 @@ classDiagram
 
 **How to read it.** A plain arrow means "holds and calls". A dashed arrow with a triangle means "implements". The CV
 side has the same shape: `CvController`, `CvService`, `CvAnalysisService`, `ProfileExtractor`,
-`MistralProfileExtractor`, and the same `MistralClient`.
+`MistralProfileExtractor`, and the same `MistralClient`. The match is shorter: `MatchController`, `MatchService`,
+`Matcher`, `MistralMatcher`, and that same client.
 
-Three classes have a second constructor for tests: `CvAnalysisService` takes a `Clock`, so that "today" can be fixed;
+Four classes have a second constructor for tests: `CvAnalysisService` and `MatchService` take a `Clock`, so that "today" can be fixed;
 `MistralClient` and `MistralProfileExtractor` take a `RestClient`, so that no real call is made. `@Autowired` marks the
 one Spring must use.
 
-The checks and the utilities are not Spring objects. They are `final` classes with static methods: same input, same
-output, nothing to inject.
+The checks and the utilities are not Spring objects: there is nothing to inject in them, and the same input always gives
+the same output. Most are `final` classes with static methods. `CvText` and `CvTechnologies` are the main exceptions: one
+holds the lines of a CV, the other the names found in them.
 
 ## Endpoints
 
@@ -118,14 +127,22 @@ output, nothing to inject.
 |---|---|---|
 | `POST /api/postings` | JSON `{source, text, url?}` | `201` for a new ad, `200` for an ad already saved. Body: `PostingDetails` |
 | `GET /api/postings` | | `200`, list of `PostingResponse`, newest first, without refused texts |
-| `POST /api/cv` | `multipart/form-data`, part `file` | `201`, with a `Location` header. Body: `CvUploadResponse` |
+| `GET /api/postings/{id}` | | `200`. Body: `PostingDetails` |
+| `DELETE /api/postings/{id}` | | `204`, even when the ad is already gone. Its match reports go with it |
+| `POST /api/cv` | `multipart/form-data`, part `file` | `201`, with a `Location` header. Body: `CvDetails` |
+| `GET /api/cv/current` | | `200`, the last CV uploaded. Body: `CvDetails`. `204` when there is none |
+| `POST /api/postings/{id}/match` | | `201` for a new report, `200` when nothing changed since the last one. Body: `MatchDetails` |
 
 Things to know about these answers:
 
-- `PostingDetails` is `{id, title, company, createdAt, posting}`. `posting` holds the findings (`ExtractedPosting`), or
-  `null` when the model could not read the ad.
-- `CvUploadResponse` is `{id, rawText, atsView, atsFindings, profile}`. `profile` is `null` when the model could not
-  read the CV. `atsView` is always `null` and `atsFindings` always `[]`: the features behind them don't exist yet.
+- `PostingDetails` is `{id, title, company, createdAt, text, posting}`. `posting` holds the findings (`ExtractedPosting`),
+  or `null` when the ad has to be pasted again to be read: the model failed, or the stored findings have an older shape.
+- `CvDetails` is `{id, fileName, rawText, atsView, atsFindings, profile, outdated}`. `profile` is `null` when the model never
+  could read the CV. `outdated` is `true` when it was read with an older prompt. `atsView` is always `null` and `atsFindings`
+  always `[]`: the features behind them don't exist yet.
+- `MatchDetails` is `{id, postingId, cvId, createdAt, match}`. `match` is the report (`MatchResult`): the `requirements`,
+  each with its `status`, `weight`, `cvQuote` and `reason`, then the `knockouts` and the `fitScore`.
+- A first visit has no CV yet, and nothing is wrong. So `GET /api/cv/current` answers `204`, not `404`.
 - The `Location` of a CV is `/api/cv/{id}`, but there is no `GET` behind it yet.
 - `source` can be `PAGE`, `PASTE`, `GREENHOUSE` or `LEVER`. The page only sends `PASTE`, and the API treats them all
   the same way.
@@ -148,6 +165,11 @@ Every error has the same body, `{"message": "..."}`. These are answers of the ru
 | PDF with no text, such as a scan | `400` | PDF contains no extractable text |
 | PDF with more than 100 pages | `400` | PDF must contain between 1 and 100 pages |
 | File over 5 MB | `413` | Maximum upload size exceeded |
+| An ad that isn't saved, to open or to compare | `404` | This job ad isn't saved here. Paste it again. |
+| An id of another shape, such as `abc` | `400` | Failed to convert 'postingId' with value: 'abc' |
+| Match of an ad that wasn't read | `409` | This job ad hasn't been read yet. Save it again, then compare it with your CV. |
+| Match before any CV | `409` | Upload your CV first: the job ad is compared with it. |
+| Match when the model fails | `503` | Your CV and this job ad could not be compared this time. Try again in a minute. |
 | Wrong method, or wrong content type | `405`, `415` | Method 'PUT' is not supported. |
 | Anything unexpected | `500` | An unexpected error occurred |
 
@@ -222,7 +244,10 @@ minute, and a database connection must not be held for that long. Each `save` is
 
 - **Two requests with the same new ad** can both find nothing, then both insert. The unique constraint on
   `content_hash` stops the second one, and `insert` then uses the row of the first.
-- **`findAll`** returns the saved ads without the refused texts.
+- **`findAll`** returns the saved ads without the refused texts, and **`find`** one of them, with its text and its findings.
+  Neither asks the model.
+- **`delete`** removes the row, and the database removes its match reports with it. An ad that is already gone isn't an
+  error: that is what was asked.
 
 ### `PostingAnalysisService`: having it read
 
@@ -245,41 +270,96 @@ sequenceDiagram
 
     C->>S: uploadCV(file)
     S->>S: type, size and first bytes
+    S->>P: read the pages and the text
+    P-->>S: text
     S->>R: findByFileSha256
     alt new file
-        S->>P: read the pages and the text
-        P-->>S: text
         S->>R: save the text, not the PDF
     else file already saved
-        S->>R: save, with a new uploaded_at
+        S->>R: replace its text, name and date
     end
     S->>A: analyze(id, text)
     alt the model answers
-        A-->>S: profile
+        A-->>S: a new profile, saved
     else the model fails
         A--xS: ModelProcessingException
-        S->>S: profile = null
     end
-    S-->>C: CvUploadResponse
+    S->>A: lastReadingOf(id)
+    A-->>S: the last valid profile, if there is one
+    S-->>C: CvDetails
 ```
 
 **How to read it.** The two `alt` boxes are the two choices: is the file new, and did the model answer? In both cases
-the request ends with a CV that is saved and a text that can be shown.
+the request ends with a CV that is saved and a text that can be shown. When the model fails on a file that it read
+before, the earlier profile is given back.
 
 - The fingerprint is made from the bytes of the file. The same CV exported twice gives two files, so two rows.
-- `PDFTextStripper` gives the text in the order it is stored in the PDF. That order is kept on purpose: it is what the
-  page presents as "what an ATS sees".
+- The text is extracted each time, even from a file already saved: a later version of RoleLens can read a PDF better than
+  the one that saved it.
+- `CvTextStripper` gives the text in the order it is stored in the PDF. That order is kept on purpose: it is what the
+  page presents as "what an ATS sees". It is PDFBox's own class with one correction. Some fonts announce letters so tall
+  that two lines came out as one, with their words stuck together: "Django,Docker".
 - `safeFileName` keeps the name only: `C:\folder\cv.pdf` becomes `cv.pdf`.
+- **`current`** gives the last CV uploaded, with its last reading. It doesn't ask the model.
 
 ### `CvAnalysisService`: having it read
 
-Asks the model for a `CvProfile`, keeps the skills that `ProfileGrounding` accepts, computes the months of experience
+Asks the model for a `CvReading`, makes a `CvProfile` of it with `ProfileGrounding`, computes the months of experience
 with `ExperienceMonths`, and replaces the `cv_profile` row.
 
 - **How months are counted:** from the first month to the last, both included. Two jobs at the same time count once. A year
   without a month is read in the way that claims the least: "2019 to 2021" gives 14 months.
-- **If the model fails**, the exception goes up before anything is saved, so an earlier profile stays in the database. The
-  answer to the page has `profile: null` all the same.
+- **If the model fails**, the exception goes up before anything is saved, so an earlier profile stays in the database.
+- **Is the last reading still good?** `lastReadingOf` leaves out a profile whose stored shape has changed since, and
+  `isOutdated` compares the version of the prompt.
+
+### `MatchService`: comparing the two
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as MatchController
+    participant S as MatchService
+    participant R as Repositories
+    participant G as MatchGrounding
+    participant M as MistralMatcher
+
+    C->>S: match(postingId)
+    S->>R: the ad, the last CV and its profile
+    R-->>S: three rows
+    S->>R: findByInputHash
+    alt report already made
+        R-->>S: the report
+        S-->>C: SavedMatch, isNew = false
+    else nothing found
+        S->>G: toAsk(ad, CV text, profile)
+        G-->>S: what the code can't settle
+        opt at least one requirement
+            S->>M: match(title, requirements, CV text)
+            M-->>S: MatchReading
+        end
+        S->>G: ground(ad, reading, CV text, profile, month)
+        G-->>S: MatchResult
+        S->>R: save the report
+        S-->>C: SavedMatch, isNew = true
+    end
+```
+
+**How to read it.** `MatchGrounding` is called twice: before the model, to choose what to ask, and after it, to decide. The
+`opt` box is skipped when the code settles everything by itself.
+
+- **What is compared:** the requirements kept from the ad, with the **text** of the CV. The profile of the CV only gives the
+  jobs, for the years, and the languages with their levels.
+- **When a report is reused:** `input_hash` is the fingerprint of everything the report depends on: the ad and its findings,
+  the text of the CV, its jobs and its languages, the prompt, the model, the shape of the report and the month. The skills of
+  the profile aren't there, because the match looks for them in the text.
+- **An ad that asks for nothing** has an empty report, without a score.
+- **If the model fails**, nothing is saved and the answer is `503`. Two requests at the same moment share one report, in the same
+  way as for an ad.
+- **If the ad is deleted in the meantime**, the database refuses the report, and the answer is `404`.
+
+What the code settles, and what it does with the answer, has its own chapter:
+[comparing an ad with a CV](reading-with-a-model.md#comparing-an-ad-with-a-cv).
 
 ## Checks on the input
 
@@ -289,7 +369,7 @@ Bad input is stopped as early as possible, by three layers:
 |---|---|---|
 | The shape of the request | Annotations on `CreatePostingRequest`; Spring's own checks | No text, unknown source, file over 5 MB |
 | The rules of the app | `JobPostingService.create`, `CvService.validateFile`, `validatePdfSignature`, `extractText` | Too short to be an ad, PDF without text |
-| The answer of the model | Annotations on `PostingReading` and `CvProfile`, checked by `MistralClient` | An end date before the start date |
+| The answer of the model | Annotations on `PostingReading`, `CvReading` and `MatchReading`, checked by `MistralClient` | An end date before the start date |
 
 The third layer is unusual: Bean Validation is used on data that comes from the model, not from a person. When a rule is
 broken, the model gets one more try with the list of problems.
@@ -313,7 +393,7 @@ flowchart LR
 `@RestControllerAdvice` makes this class listen to every controller, so no controller has a `try`.
 
 `ModelProcessingException` never gets there. The services catch it, because a model that fails is a normal situation
-and not an error of the request.
+and not an error of the request. `MatchService` turns it into a `503`: without the model, a match has nothing to answer.
 
 For an unexpected error, the log gets the type of the exception and at most five lines of our own code. The message is
 left out, because it could quote a CV or an ad.
@@ -329,14 +409,24 @@ There is no mapping library. A DTO builds itself with a static `from(entity)`, a
 findings into JSON for the database.
 
 `PostingReading` and `ExtractedPosting` look alike, and the difference is the heart of the app: the first is what the
-model said, the second is what the code kept.
+model said, the second is what the code kept. `CvReading` and `CvProfile` are the same pair for a CV, and `MatchReading` and
+`MatchResult` for a match.
+
+## Configuration
+
+The settings are in [application.properties](../api/src/main/resources/application.properties). Most of them are for Spring
+itself: the database, the size of an upload, Flyway, Hibernate, Actuator. The others start with `mistral.`, and one class
+reads them, `MistralClient`, with `@Value` in its constructor. The project has no `@Configuration` class and declares no
+`@Bean`: what Spring Boot sets up by itself is enough.
+
+Each setting and its default value are in [architecture](architecture.md#configuration).
 
 ## What the backend doesn't have
 
 - **No background work.** A request waits for the model, up to 62 seconds in the worst case.
 - **No security layer.** Spring Security is not in the project.
-- **No cache**, except the database: an ad already read is not read again.
-- **No endpoint** to open or delete one ad or one CV.
+- **No cache**, except the database: an ad already read is not read again, and a match already made is not made again.
+- **No way to delete a CV**, to open an older one, or to list the reports.
 - **No API description file** such as OpenAPI. The TypeScript types in [web/src/api/](../web/src/api/) are written by
   hand from the Java records.
 
@@ -348,7 +438,12 @@ The full list, with what each costs, is in [status](status.md).
 |---|---|
 | A limit or a message for an ad | `service/JobPostingService.java` |
 | What makes a file acceptable | `service/CvService.java` |
+| What comes out of a PDF | `utilities/CvTextStripper.java` |
 | What counts as a requirement | `service/PostingGrounding.java`, then its test |
+| Which skills are kept, and with which line | `service/ProfileGrounding.java`, then its test |
+| The technologies that the code knows | `utilities/TechnologyNames.java`, then `CvTechnologiesTest` |
+| What counts as covered, or as a knock-out | `service/MatchGrounding.java`, then its test |
+| The weights of the score | `utilities/FitScore.java` |
 | What the model is told | [prompts/](../api/src/main/resources/prompts/), and the version in the extractor |
 | The shape of an error | `exception/ApiExceptionHandler.java` |
 | A column | A new file in [db/migration/](../api/src/main/resources/db/migration/), then the entity |

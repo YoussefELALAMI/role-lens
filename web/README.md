@@ -1,6 +1,7 @@
 # RoleLens web
 
-The page of RoleLens, in React and TypeScript. It takes a job ad and a CV, sends them to the API, and highlights in each text what the API found.
+The page of RoleLens, in React and TypeScript. It takes a job ad and a CV, sends them to the API, highlights in each text what the API found, and shows how
+well the CV matches the ad, with the line of the CV behind each answer.
 
 It only talks to the API, through addresses that start with `/api`. In development, Vite passes them on to `http://localhost:8081`
 ([vite.config.ts](vite.config.ts)); in Docker, nginx does ([nginx.conf](nginx.conf)).
@@ -30,10 +31,13 @@ Vite prints the address of the page. Start [the API](../api/README.md) too: with
 ```
 src/
   main.tsx        starts React
-  App.tsx         the page: its state, its calls, what each side shows
+  App.tsx         the page: the ad, the saved ads, what each side shows
+  useCv.ts        the CV: loads the last one, uploads a new one
+  useMatch.ts     the report: asked for as soon as there is an ad and a CV
   components/     the pieces of the page: they show what App gives them
   marks.ts        finds the words of each finding in a text
   messages.ts     what to say when something fails, and what to do next
+  labels.ts       counts in words, such as "13 skills found"
   focus.ts        moves the keyboard to a new result
   api/            the only code that calls the API, and the types of its answers
   index.css       colours, sizes and spaces, named once
@@ -43,11 +47,12 @@ src/
 
 Tests are next to the file they test: `marks.ts` and `marks.test.ts`.
 
-The files to read first are `App.tsx`, then `marks.ts` and `components/MarkedText.tsx`: together they are the path from a click to a highlighted text.
+The files to read first are `App.tsx`, then `marks.ts` and `components/MarkedText.tsx`: together they are the path from a click to a highlighted text. The report is in
+`useMatch.ts` and `components/MatchPanel.tsx`.
 
 ## Three rules
 
-- **Components don't call the API.** `App` does, through `api/`.
+- **Components don't call the API.** `App` and its two hooks do, through `api/`.
 - **Yellow means one thing:** words found in the ad or the CV.
 - **`App.css` has no colour, size or space of its own.** A new one gets a name in `index.css` first.
 

@@ -26,13 +26,18 @@ Read the first three in this order. Then open the others when you need them.
 | **Requirement** | One thing that an ad asks for: "Java", "three years of experience" |
 | **Must-have**, **nice-to-have** | A requirement that is required, or only a plus. `R1`, `R2`… and `N1`, `N2`… in the code |
 | **Profile** | What was read in a CV: jobs, education, skills, languages |
-| **Quote** | The line of a CV that shows a skill |
+| **Quote** | The line of a CV that shows a skill, or that covers a requirement |
+| **Current CV** | The last one uploaded. The page shows it, and the ads are compared with it |
+| **Match**, or **report** | The comparison of an ad with the current CV, requirement by requirement |
+| **Covered**, **partial**, **missing** | The CV shows the requirement, a part of it, or nothing about it |
+| **Knock-out** | A condition of the ad that the CV clearly doesn't meet. Shown apart from the score |
+| **Fit score** | How much of the ad the CV shows, from 0 to 100. Not a chance of being hired |
 | **Model** | The language model of Mistral that reads the texts |
 | **Prompt** | The instructions and the text sent to the model |
 | **Schema** | Of an answer: the JSON shape that the model must follow. Of the database: its tables |
 | **Reading** | What the model answered, before any check |
 | **Grounding** | The check of an answer against the original text |
-| **Finding** | A requirement or a skill that passed the check |
+| **Finding** | A requirement or a skill that the code kept |
 | **Mark**, **note** | The highlighted words, and what the margin says about them |
 | **ATS** | Applicant tracking system: the software that many companies use to receive CVs |
 

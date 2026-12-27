@@ -42,12 +42,13 @@ flowchart TB
 
 ### The page
 
-- **What it is:** a single page in React and TypeScript, with two sides: the job ad and the CV.
+- **What it is:** a single page in React and TypeScript, with two sides: the job ad or its match report, and the CV.
 - **Why it exists:** a list of requirements is hard to trust alone. The page keeps the original text on screen
   and marks the words in it, so you can see where each finding comes from.
-- **Responsible for:** taking the input, calling the API, finding the place of each finding in the text, and
-  explaining errors.
-- **How it works:** one component, `App`, holds the state and makes the calls. The others show what they are given.
+- **Responsible for:** taking the input, calling the API, finding the place of each finding in the text, showing the
+  report, and explaining errors.
+- **How it works:** one component, `App`, holds the state and makes the calls, with the help of two hooks: `useCv` looks
+  after the CV, `useMatch` after the report. The other components show what they are given.
 - **Talks to:** the API, through `/api`.
 - **Where:** [web/src/](../web/src/), starting at [main.tsx](../web/src/main.tsx). Guide: [frontend](frontend.md).
 
@@ -75,8 +76,9 @@ flowchart TB
 
 ### The database
 
-- **What it is:** PostgreSQL, with three tables: `job_posting`, `cv` and `cv_profile`.
-- **Why it exists:** the same ad must not be read twice, and the next features need ads and CVs that are already read.
+- **What it is:** PostgreSQL, with four tables: `job_posting`, `cv`, `cv_profile` and `match_report`.
+- **Why it exists:** the same ad must not be read twice, a match needs an ad and a CV that are already read, and the page
+  finds them again at the next visit.
 - **How it works:** Flyway creates the tables from SQL files. Hibernate only checks that they match the Java classes.
   Findings are stored as JSON, in `jsonb` columns.
 - **Talks to:** nobody. The API calls it.
@@ -92,7 +94,7 @@ flowchart TB
 - **Where:** [MistralClient.java](../api/src/main/java/com/rolelens/api/job/service/MistralClient.java) and
   [prompts/](../api/src/main/resources/prompts/). Guide: [reading a text with a model](reading-with-a-model.md).
 
-## The two workflows
+## The three workflows
 
 ### Reading a job ad
 
@@ -122,21 +124,46 @@ only, and what it says an ad asks for is checked in Java before it is saved.
 flowchart TD
     pdf{{"File uploaded:<br/>a PDF of 5 MB at most?"}}
     pdf -->|no| refused["400 or 413<br/>nothing saved"]
-    pdf -->|yes| known{{"Same file<br/>already saved?"}}
-    known -->|yes| reuse["Reuse its text<br/>update uploaded_at"]
-    known -->|no| extract{{"1 to 100 pages,<br/>with some text?"}}
+    pdf -->|yes| extract{{"1 to 100 pages,<br/>with some text?"}}
     extract -->|no| refused
-    extract -->|yes| save["Save the text<br/>the PDF is not kept"]
-    reuse --> read["The model reads it"]
-    save --> read
+    extract -->|yes| known{{"Same file<br/>already saved?"}}
+    known -->|no| save["New row with the text<br/>the PDF is not kept"]
+    known -->|yes| again["Same row, with the new<br/>text, name and date"]
+    save --> read["The model names the skills"]
+    again --> read
     read --> valid{{"Valid answer?"}}
-    valid -->|no| textOnly["201 with the text<br/>profile is null"]
-    valid -->|yes| ground["ProfileGrounding keeps the skills<br/>that the CV proves,<br/>ExperienceMonths adds up the months"]
+    valid -->|no| textOnly["201 with the text, and the<br/>last valid profile of this file, if any"]
+    valid -->|yes| ground["ProfileGrounding drops the skills that the CV<br/>doesn't have and adds the ones that were missed,<br/>ExperienceMonths adds up the months"]
     ground --> done["201 with the profile<br/>cv_profile row replaced"]
 ```
 
 **What differs from an ad.** A saved ad is read again only when its last reading failed, was refused, or used an
 older prompt. A CV is read again at every upload, even when the file is the same.
+
+When the page opens, it asks for the last CV with `GET /api/cv/current`. This gives the saved text and the saved profile: the
+model isn't asked.
+
+### Comparing an ad with the CV
+
+```mermaid
+flowchart TD
+    ad{{"Is the ad saved<br/>and read?"}}
+    ad -->|no| refused["404 or 409"]
+    ad -->|yes| cv{{"Is there a CV?"}}
+    cv -->|no| refused
+    cv -->|yes| known{{"Compared before, and<br/>nothing changed since?"}}
+    known -->|yes| fromRow["200, the saved report<br/>no call to the model"]
+    known -->|no| read["The code compares what it can,<br/>the model answers the rest"]
+    read --> valid{{"Valid answer?"}}
+    valid -->|no| failed["503<br/>nothing saved"]
+    valid -->|yes| ground["MatchGrounding checks the proofs,<br/>counts the years, FitScore gives the score"]
+    ground --> done["201 with the report<br/>new match_report row"]
+```
+
+**How to read it.** The CV is the last one uploaded. "Nothing changed" means the same ad, CV, prompt, model, rules and month:
+the month counts because a job that goes on gets longer. The page asks for this workflow by itself, as soon as there are an ad
+and a CV. What the model and the code each do is in
+[reading a text with a model](reading-with-a-model.md#comparing-an-ad-with-a-cv).
 
 ## Where the data goes
 
@@ -146,6 +173,7 @@ older prompt. A CV is read again at every upload, even when the file is the same
 | PDF of a CV | Sent once | Not kept: only its name and a SHA-256 fingerprint | Never | Never |
 | Text of a CV | Until the page is closed | `cv.raw_text` | Yes, contact details included | Never |
 | What was read in them | Until the page is closed | `job_posting.extracted`, `cv_profile.profile` | It comes from there | Counts only |
+| Match report | Until the page is closed | `match_report.result`, with lines of the CV | It comes from there | Counts only |
 | Mistral key | Never | Never | In the request header | Never |
 
 The page also loads its two fonts from Google Fonts, so the browser contacts Google when the page opens
@@ -229,9 +257,9 @@ What protects the app today:
 
 What doesn't exist yet:
 
-- **No sign-in.** Everyone who can reach the app shares the same data.
+- **No sign-in.** Everyone who can reach the app shares the same data: the saved ads, and the last CV uploaded.
 - **No rate limit.** Everyone who can reach the app can spend the Mistral quota.
-- **No way to delete** an ad or a CV from the app.
+- **No way to delete a CV** from the app. A saved ad can be deleted, and its match reports go with it.
 - **No HTTPS** in the nginx configuration, and texts are not encrypted in the database.
 - The database password in the repository is for development, and Compose opens port 5433 on your computer.
 
@@ -241,7 +269,8 @@ So for now, run RoleLens on your own computer only.
 
 1. **The model reads, the code decides.** The model labels and quotes; Java keeps or drops
    ([PostingGrounding](../api/src/main/java/com/rolelens/api/job/service/PostingGrounding.java),
-   [ProfileGrounding](../api/src/main/java/com/rolelens/api/job/service/ProfileGrounding.java)).
+   [ProfileGrounding](../api/src/main/java/com/rolelens/api/job/service/ProfileGrounding.java),
+   [MatchGrounding](../api/src/main/java/com/rolelens/api/job/service/MatchGrounding.java)).
 2. **A failure of the model loses nothing.** The ad or the CV is saved first. Without an answer, the page says
    that it could not be read, and the same action tries again.
 3. **The same input gives the same row.** A fingerprint of the text or of the file finds it.

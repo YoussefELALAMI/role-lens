@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/YoussefELALAMI/role-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/YoussefELALAMI/role-lens/actions/workflows/ci.yml)
 
-**See exactly where you stand.** Paste a job ad and upload your CV. RoleLens highlights, in the ad's own
-text, what the job requires and what is only a plus. In the text of your CV, it highlights the words that
-show each skill.
+**See exactly where you stand.** Paste a job ad and upload your CV. RoleLens tells you what the job
+requires, what your CV covers and what is missing, with the line of your CV behind each answer. In both
+texts, it highlights the words that it relies on.
 
-![An ad on the left and a CV on the right. The requirements and the skills are highlighted in the texts, and notes in the middle say what they are](docs/images/result.png)
+![On the left, the match report: a score, what is missing, and what is covered with the line of the CV that proves it. On the right, the text of the CV with its skills highlighted](docs/images/result.png)
 
 <sub>The running app, with an invented ad and an invented CV.</sub>
 
-> **Status: work in progress.** RoleLens reads job ads and CVs. It doesn't compare them yet: there is no
-> match report and no score. See [what works today](#what-works-today).
+> **Status: work in progress.** RoleLens reads job ads and CVs, compares them and shows the result. It runs
+> on your own computer: there is no online version yet. See [what works today](#what-works-today).
 
 ## Why
 
@@ -22,10 +22,11 @@ A language model does the reading, and it can invent things. So one rule shapes 
 **the model reads, the code decides.** What the model answers is checked against the original text:
 
 - a requirement is dropped when one of its words is not in the ad (small words such as "of" don't count);
-- a skill is dropped when the line that should prove it is not in the CV;
-- a company or a place that is not in the ad is shown as "Not stated".
+- a skill is dropped when the CV doesn't name it, and a usual technology that the model missed is added;
+- a company or a place that is not in the ad is shown as "Not stated";
+- when the two are compared, nothing is covered without a line of the CV that proves it.
 
-The check has limits, for example the dates of a CV. They are listed in
+The check has limits, for example the degrees of a CV. They are listed in
 [what it can't see](docs/reading-with-a-model.md#what-the-check-cant-see).
 
 ## What works today
@@ -33,10 +34,10 @@ The check has limits, for example the dates of a CV. They are listed in
 | Area | Status | What it does |
 |---|---|---|
 | Reading a job ad | Done | Company, place, remote work, years, languages, what is required and what is only a plus, from an ad pasted in English or French |
-| Reading a CV | Partial | The text of a PDF and the skills it proves. Jobs, education and languages are read and stored, but not shown |
+| Reading a CV | Done | The text of a PDF, the skills that it names, and the line that shows each one. Jobs, education and languages are read for the match, but not shown |
+| Match report | Done | What the CV covers, in part or not at all, with the line that proves it, and a score |
 | Highlighted page | Done | Marks in the text and notes in the margin, on a phone or a wide screen |
-| Saved job ads | Partial | Listed, but a saved ad can't be opened again |
-| Match between an ad and a CV | Not started | The next step |
+| Saved job ads | Done | Opened again with their report, or deleted. The last CV is kept too |
 | CV readiness checks (ATS), mock interview, accounts, browser extension | Not started | Later |
 
 The full picture, with known problems and technical debt, is in [status](docs/status.md).
@@ -65,36 +66,43 @@ only part that reaches the database and the model. `web`, `api` and `postgres` a
 |---|---|---|
 | [web/](web/) | React 19, TypeScript 6, Vite 8, plain CSS | The page: input, highlights, messages |
 | [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
-| Database | PostgreSQL 17, Flyway | Ads, texts of CVs and what was read in them |
-| Model | Mistral, `mistral-small-2603` | Reads one text and answers in a fixed JSON shape |
-| Tests | JUnit, Testcontainers, Vitest, Testing Library | 197 tests for the API, 135 for the page |
+| Database | PostgreSQL 17, Flyway | Ads, texts of CVs, what was read in them, and match reports |
+| Model | Mistral, `mistral-small-2603` | Reads the texts and answers in a fixed JSON shape |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 670 tests for the API, 224 for the page |
 | CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page, at every push |
 
 ## Run it
 
 You need Docker with Compose, and a [Mistral API key](https://console.mistral.ai/) to have the texts read.
 
-1. Create a file named `.env` at the root of the repository. Git ignores it.
+1. Copy the repository:
+
+   ```bash
+   git clone https://github.com/YoussefELALAMI/role-lens.git
+   cd role-lens
+   ```
+
+2. Create a file named `.env` in this folder. Git ignores it.
 
    ```
    MISTRAL_API_KEY=your-key
    ```
 
-2. Start everything:
+3. Start everything:
 
    ```bash
    docker compose up --build
    ```
 
-3. Open <http://localhost:3000>. To try it without looking for an ad, paste the one of the
+4. Open <http://localhost:3000>. To try it without looking for an ad, paste the one of the
    [walkthrough](docs/walkthrough.md#the-ad).
 
 Without a key the app still runs: ads and CVs are saved, but nothing is highlighted. `docker compose down`
 stops everything and keeps your data.
 
 > **Keep it on your own computer.** There are no accounts: anyone who can reach the app sees the same saved
-> ads. The text of each CV is stored unencrypted in the database (the PDF is not kept), and texts are sent
-> to Mistral to be read.
+> ads and the last CV. The text of each CV is stored unencrypted in the database (the PDF is not kept), and
+> texts are sent to Mistral to be read.
 
 ## Develop
 
@@ -139,7 +147,7 @@ api/                 the Spring Boot API
   src/main/java/       com.rolelens.api.job: controller, service, repository, entity, dto...
   src/main/resources/  settings, database migrations, and the prompts sent to the model
 web/                 the React page
-  src/                 App.tsx (state and calls), components/, api/, marks.ts (the highlights)
+  src/                 App.tsx (state and calls), useCv.ts, useMatch.ts, components/, api/, marks.ts (the highlights)
 docs/                the guides
 extension/           reserved for a browser extension, empty for now
 docker-compose.yml   the database, the API and the page together
@@ -162,9 +170,8 @@ The [docs folder](docs/README.md) has a reading order and a glossary. Each part 
 
 ## Roadmap
 
-1. **Match report:** each must-have covered, partly covered or missing, with the line of the CV that proves it.
-2. **Evaluation:** compare the reports with a person's own verdicts on real ads.
-3. **First version online.**
+1. **Evaluation:** compare the reports with a person's own verdicts on real ads.
+2. **First version online.**
 
 Later: CV readiness checks, a mock interview built from the ad, accounts and a browser extension.
 
