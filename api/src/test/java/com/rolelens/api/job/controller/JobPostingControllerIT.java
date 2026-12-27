@@ -6,6 +6,7 @@ import com.rolelens.api.job.dto.PostingReading;
 import com.rolelens.api.job.dto.PostingReading.DocumentType;
 import com.rolelens.api.job.dto.PostingReading.Importance;
 import com.rolelens.api.job.dto.PostingReading.LabelledRequirement;
+import com.rolelens.api.job.entity.JobPosting;
 import com.rolelens.api.job.enums.ExtractionStatus;
 import com.rolelens.api.job.enums.RemotePolicy;
 import com.rolelens.api.job.enums.RequirementType;
@@ -28,9 +29,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,9 +41,11 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -80,7 +85,7 @@ class JobPostingControllerIT {
 
     @BeforeEach
     void startEmpty() {
-        // All integration tests share one database, so start each test empty.
+        // The tests of this class share one database.
         repository.deleteAll();
         model.reset();
     }
@@ -151,6 +156,7 @@ class JobPostingControllerIT {
                 .andExpect(jsonPath("$.title").value("Senior Backend Engineer"))
                 .andExpect(jsonPath("$.company").value("Acme Corp"))
                 .andExpect(jsonPath("$.createdAt").exists())
+                .andExpect(jsonPath("$.text").value(ACME_AD.trim()))
                 .andExpect(jsonPath("$.posting.location").value("Lyon"))
                 .andExpect(jsonPath("$.posting.remote").value("hybrid"))
                 .andExpect(jsonPath("$.posting.yearsRequired").value(3))
@@ -334,6 +340,99 @@ class JobPostingControllerIT {
                 .andExpect(jsonPath("$.posting.yearsRequired").value(nullValue()));
         assertThat(repository.findAll()).singleElement()
                 .satisfies(row -> assertThat(row.getPromptVersion()).isEqualTo("fake-posting-v2"));
+    }
+
+    // ----- opening a saved ad ----------------------------------------------
+
+    private String idOfTheOnlyAd() {
+        return repository.findAll().getFirst().getId().toString();
+    }
+
+    @Test
+    void opensASavedAdAsItWasReadWithoutAskingTheModel() throws Exception {
+        model.willReturn(acmeReading());
+        ObjectNode saved = (ObjectNode) objectMapper.readTree(
+                paste(ACME_AD).andReturn().getResponse().getContentAsString());
+        // The same moment, but the database writes it in another way.
+        saved.remove("createdAt");
+
+        mockMvc.perform(get("/api/postings/{postingId}", idOfTheOnlyAd()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdAt").exists())
+                .andExpect(content().json(saved.toString()));
+        assertThat(model.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void opensAnAdThatWasNotReadYet() throws Exception {
+        model.willFail();
+        paste(ACME_AD).andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/postings/{postingId}", idOfTheOnlyAd()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.text").value(ACME_AD.trim()))
+                .andExpect(jsonPath("$.posting").value(nullValue()));
+    }
+
+    @Test
+    void doesNotGiveAReadingThatHasAnotherShape() throws Exception {
+        model.willReturn(acmeReading());
+        paste(ACME_AD).andExpect(status().isCreated());
+        JobPosting posting = repository.findAll().getFirst();
+        posting.setSchemaVersion("0");
+        repository.save(posting);
+
+        mockMvc.perform(get("/api/postings/{postingId}", posting.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.posting").value(nullValue()));
+    }
+
+    @Test
+    void saysSoWhenTheAdIsNotSaved() throws Exception {
+        mockMvc.perform(get("/api/postings/{postingId}", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("This job ad isn't saved here. Paste it again."));
+        mockMvc.perform(get("/api/postings/not-an-id")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void doesNotOpenATextThatIsNotAJobAd() throws Exception {
+        model.willReturn(reading(DocumentType.JOB_LIST));
+        paste(ACME_AD).andExpect(status().is(422));
+
+        mockMvc.perform(get("/api/postings/{postingId}", idOfTheOnlyAd())).andExpect(status().isNotFound());
+    }
+
+    // ----- deleting a saved ad ---------------------------------------------
+
+    @Test
+    void deletesAnAdAndLeavesTheOthers() throws Exception {
+        paste(ACME_AD).andExpect(status().isCreated());
+        String id = idOfTheOnlyAd();
+        paste("Frontend Engineer at Globex" + REST_OF_THE_AD).andExpect(status().isCreated());
+
+        mockMvc.perform(delete("/api/postings/{postingId}", id))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        mockMvc.perform(get("/api/postings"))
+                .andExpect(jsonPath("$[*].title", contains("Frontend Engineer at Globex")));
+    }
+
+    @Test
+    void isFineWithAnAdThatIsAlreadyGone() throws Exception {
+        // Deleted in another tab, for example.
+        mockMvc.perform(delete("/api/postings/{postingId}", UUID.randomUUID())).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/postings/not-an-id")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void readsADeletedAdAsANewOne() throws Exception {
+        paste(ACME_AD).andExpect(status().isCreated());
+        mockMvc.perform(delete("/api/postings/{postingId}", idOfTheOnlyAd())).andExpect(status().isNoContent());
+
+        paste(ACME_AD).andExpect(status().isCreated());
+        assertThat(model.calls()).isEqualTo(2);
     }
 
     // ----- invalid requests ------------------------------------------------

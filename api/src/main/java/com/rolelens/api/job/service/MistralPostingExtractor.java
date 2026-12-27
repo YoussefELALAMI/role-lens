@@ -4,6 +4,8 @@ import com.rolelens.api.job.dto.PostingReading;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.List;
+
 /** PostingExtractor on Mistral (ADR-002). The call, the retry and the logs are in {@link MistralClient}. */
 @Service
 public class MistralPostingExtractor implements PostingExtractor {
@@ -15,7 +17,7 @@ public class MistralPostingExtractor implements PostingExtractor {
 
     MistralPostingExtractor(MistralClient client, ObjectMapper objectMapper) {
         this.client = client;
-        this.prompt = ModelPrompt.load("EXTRACT_POSTING", "ad", "posting", objectMapper);
+        this.prompt = ModelPrompt.load("EXTRACT_POSTING", List.of("ad"), "posting", objectMapper);
     }
 
     @Override

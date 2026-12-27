@@ -1,11 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import type { ExtractedPosting } from "../api/postings";
 import PostingPanel from "./PostingPanel";
 
 const TEXT = "Backend Engineer\nAcme, Lyon\nAt least 3 years with Java\nKafka\nDocker is a plus";
 
-function show(overrides: Partial<ExtractedPosting> = {}) {
+function show(overrides: Partial<ExtractedPosting> = {}, report?: ReactNode) {
   const posting: ExtractedPosting = {
     title: "Backend Engineer",
     company: "Acme",
@@ -22,8 +23,8 @@ function show(overrides: Partial<ExtractedPosting> = {}) {
     ...overrides,
   };
   const { title, company } = posting;
-  const details = { id: "1", title, company, createdAt: "2026-11-05T10:00:00Z", posting };
-  return render(<PostingPanel text={TEXT} details={details} />);
+  const details = { id: "1", title, company, createdAt: "2026-11-05T10:00:00Z", text: TEXT, posting };
+  return render(<PostingPanel text={TEXT} details={details} report={report} />);
 }
 
 /** The texts of the list that comes right after an element. */
@@ -105,6 +106,14 @@ describe("PostingPanel", () => {
     show({ title: null });
 
     expect(title()).toHaveTextContent("(untitled)");
+  });
+
+  it("shows the report in the place of the text, under the same title", () => {
+    show({}, <p>The match report</p>);
+
+    expect(title()).toHaveTextContent("Backend Engineer");
+    expect(screen.getByText("The match report")).toBeVisible();
+    expect(screen.getByText("Acme, Lyon")).not.toBeVisible();
   });
 
   it("shows the text at once while it is being read, without any note yet", () => {

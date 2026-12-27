@@ -53,14 +53,14 @@ class CvDateTest {
 
     @Test
     void anEndInTheSameYearAsAYearOnlyStartIsValid() {
-        var role = new CvProfile.Experience("Dev", null, CvDate.of(2021), CvDate.of(2021, 2), null);
+        var role = new CvProfile.Experience("Dev", null, CvDate.of(2021), CvDate.of(2021, 2));
 
         assertThat(role.isDateRangeValid()).isTrue();
     }
 
     @Test
     void anEndBeforeTheStartIsInvalid() {
-        var role = new CvProfile.Experience("Dev", null, CvDate.of(2022), CvDate.of(2021, 12), null);
+        var role = new CvProfile.Experience("Dev", null, CvDate.of(2022), CvDate.of(2021, 12));
 
         assertThat(role.isDateRangeValid()).isFalse();
     }

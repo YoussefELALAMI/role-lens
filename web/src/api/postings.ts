@@ -59,7 +59,9 @@ export interface ExtractedPosting {
 }
 
 export interface PostingDetails extends PostingResponse {
-  /** null when the model could not read the ad this time. Saving the same ad again retries. */
+  /** The ad as it was saved. */
+  text: string;
+  /** null when the ad was not read, or not by this version of RoleLens. Saving the same text again retries. */
   posting: ExtractedPosting | null;
 }
 
@@ -73,4 +75,13 @@ export function createPosting(
   request: CreatePostingRequest,
 ): Promise<PostingDetails> {
   return httpClient.post<PostingDetails>(RESOURCE, request);
+}
+
+export function getPosting(id: string): Promise<PostingDetails> {
+  return httpClient.get<PostingDetails>(`${RESOURCE}/${id}`);
+}
+
+/** Deletes the ad and its match reports. */
+export function deletePosting(id: string): Promise<void> {
+  return httpClient.delete(`${RESOURCE}/${id}`);
 }

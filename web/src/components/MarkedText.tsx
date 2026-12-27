@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Line, MarkedDocument, Note } from "../marks";
 
 interface MarkedTextProps extends MarkedDocument {
@@ -6,36 +6,84 @@ interface MarkedTextProps extends MarkedDocument {
   summary?: string;
   /** The language of the text when it is known, so that a screen reader pronounces it right. */
   language?: string | null;
+  /** The numbers of the lines to bring on screen and pick out. A new list does it again. */
+  chosenLines?: number[];
   /** What to know before reading the text. */
   children?: ReactNode;
 }
 
+const NO_LINES: number[] = [];
+
 /** A text as a careful reader leaves it: the words that matter are marked, and the margin says why. */
-export default function MarkedText({ lines, unplaced, summary, language, children }: MarkedTextProps) {
-  /** The note that is picked out, with its marks. */
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export default function MarkedText({
+  lines,
+  unplaced,
+  summary,
+  language,
+  chosenLines = NO_LINES,
+  children,
+}: MarkedTextProps) {
+  /** The last note that was picked out here, or null to let go, and the lines that were chosen before that. */
+  const [picked, setPicked] = useState<{ noteId: string | null; after: number[] }>({ noteId: null, after: NO_LINES });
   const [onlyMarked, setOnlyMarked] = useState(false);
   // The marks are drawn once, when they appear, and not again each time the text is shown.
   const [isDrawn, setIsDrawn] = useState(false);
 
+  // One thing at a time is picked out, and the last choice wins: a note here, or lines from the report.
+  const isPickedLast = picked.after === chosenLines;
+  const selectedId = isPickedLast ? picked.noteId : null;
+  const selectedLines = isPickedLast ? NO_LINES : chosenLines;
+  const hasSelection = selectedId !== null || selectedLines.length > 0;
+
   useEffect(() => {
-    if (selectedId === null) return;
+    if (!hasSelection) return;
 
     function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelectedId(null);
+      if (event.key === "Escape") setPicked({ noteId: null, after: chosenLines });
     }
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [selectedId]);
+  }, [hasSelection, chosenLines]);
+
+  const chosenRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const line = chosenRef.current;
+    if (!line) return;
+    line.scrollIntoView({ block: "center" });
+    // On a small screen this text has just taken the place of the report, and of the button that was clicked.
+    const focused = document.activeElement;
+    const isFree = !focused || focused === document.body || focused.getClientRects().length === 0;
+    if (isFree) line.focus({ preventScroll: true });
+  }, [chosenLines]);
 
   function select({ id }: Note) {
-    setSelectedId(id === selectedId ? null : id);
+    setPicked({ noteId: id === selectedId ? null : id, after: chosenLines });
+  }
+
+  function noteButton(note: Note) {
+    return (
+      <button
+        key={note.id}
+        type="button"
+        className={`note is-${note.kind}`}
+        aria-pressed={note.id === selectedId}
+        onClick={() => select(note)}
+      >
+        <NoteText {...note} />
+      </button>
+    );
   }
 
   function row(line: Line) {
+    const isChosen = selectedLines.includes(line.number);
     return (
-      <div key={line.number} className="row">
+      <div
+        key={line.number}
+        ref={line.number === selectedLines[0] ? chosenRef : undefined}
+        className={isChosen ? "row is-chosen" : "row"}
+        tabIndex={isChosen ? -1 : undefined}
+      >
         <p className="line" lang={language ?? undefined}>
           {line.parts.map(({ text, note }, index) =>
             note ? (
@@ -52,21 +100,7 @@ export default function MarkedText({ lines, unplaced, summary, language, childre
             ),
           )}
         </p>
-        {line.notes.length > 0 && (
-          <div className="notes">
-            {line.notes.map((note) => (
-              <button
-                key={note.id}
-                type="button"
-                className={`note is-${note.kind}`}
-                aria-pressed={note.id === selectedId}
-                onClick={() => select(note)}
-              >
-                <NoteText {...note} />
-              </button>
-            ))}
-          </div>
-        )}
+        {line.notes.length > 0 && <div className="notes">{line.notes.map(noteButton)}</div>}
       </div>
     );
   }
@@ -86,12 +120,12 @@ export default function MarkedText({ lines, unplaced, summary, language, childre
       )}
       {children}
 
-      {lines.filter((line) => !onlyMarked || isMarked(line)).map(row)}
+      {lines.filter((line) => !onlyMarked || isMarked(line) || selectedLines.includes(line.number)).map(row)}
 
       {unplaced.length > 0 && (
         <>
           <p className="remark">Also found, but not in one piece in the text:</p>
-          {unplaced.map(row)}
+          {unplaced.map(({ parts, notes }, index) => row({ number: -index - 1, parts, notes }))}
         </>
       )}
     </div>

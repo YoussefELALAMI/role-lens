@@ -1,7 +1,10 @@
 package com.rolelens.api.job.service;
 
 import com.rolelens.api.job.dto.CvDate;
-import com.rolelens.api.job.dto.CvProfile;
+import com.rolelens.api.job.dto.CvProfile.Education;
+import com.rolelens.api.job.dto.CvProfile.Experience;
+import com.rolelens.api.job.dto.CvProfile.Language;
+import com.rolelens.api.job.dto.CvReading;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -12,11 +15,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.util.List;
 
+import static com.rolelens.api.support.SchemaAssertions.assertSameFields;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -34,16 +40,17 @@ class MistralProfileExtractorTest {
 
     private static final String VALID = """
             {"experience":[{"title":"Backend developer","employer":"Acme","startDate":"2021-03",
-             "endDate":null,"description":null}],
+             "endDate":null}],
              "education":[],
-             "skills":[{"name":"Java","quote":"Java, Spring Boot since 2021"}],
+             "skills":{"jobs":["Java","REST APIs"],"projects":[],"education":[],"skillsSection":["Java"]},
              "languages":[{"name":"French","proficiency":"native"}]}""";
 
     // endDate before startDate: breaks the date-range rule
     private static final String INVALID = """
             {"experience":[{"title":"Dev","employer":null,"startDate":"2022-05",
-             "endDate":"2021-01","description":null}],
-             "education":[],"skills":[],"languages":[]}""";
+             "endDate":"2021-01"}],
+             "education":[],
+             "skills":{"jobs":[],"projects":[],"education":[],"skillsSection":[]},"languages":[]}""";
 
     private final ObjectMapper mapper = JsonMapper.builder().build();
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
@@ -68,7 +75,7 @@ class MistralProfileExtractorTest {
     }
 
     @Test
-    void returnsTheProfileAndSendsAStrictJsonSchemaRequest() {
+    void returnsTheReadingAndSendsAStrictJsonSchemaRequest() {
         MistralProfileExtractor extractor = extractor("key");
         server.expect(requestTo("https://mistral.test/v1/chat/completions"))
                 .andExpect(method(HttpMethod.POST))
@@ -81,14 +88,13 @@ class MistralProfileExtractorTest {
                 .andExpect(content().string(containsString("Spring Boot since 2021")))
                 .andRespond(withSuccess(chat(VALID), MediaType.APPLICATION_JSON));
 
-        CvProfile profile = extractor.extract(CV);
+        CvReading reading = extractor.extract(CV);
 
-        assertThat(profile.experience()).singleElement().satisfies(e -> {
+        assertThat(reading.experience()).singleElement().satisfies(e -> {
             assertThat(e.startDate()).isEqualTo(CvDate.of(2021, 3));
             assertThat(e.isCurrent()).isTrue();
         });
-        assertThat(profile.skills()).singleElement()
-                .satisfies(s -> assertThat(s.quote()).isEqualTo("Java, Spring Boot since 2021"));
+        assertThat(reading.skills().all()).containsExactly("Java", "REST APIs");
         server.verify();
     }
 
@@ -98,9 +104,9 @@ class MistralProfileExtractorTest {
         server.expect(requestTo("https://mistral.test/v1/chat/completions"))
                 .andRespond(withSuccess(chat(VALID.replace("\"2021-03\"", "\"2021\"")), MediaType.APPLICATION_JSON));
 
-        CvProfile profile = extractor.extract(CV);
+        CvReading reading = extractor.extract(CV);
 
-        assertThat(profile.experience().getFirst().startDate()).isEqualTo(CvDate.of(2021));
+        assertThat(reading.experience().getFirst().startDate()).isEqualTo(CvDate.of(2021));
         server.verify();
     }
 
@@ -127,7 +133,7 @@ class MistralProfileExtractorTest {
                         .value(containsString("endDate must not be before startDate")))
                 .andRespond(withSuccess(chat(VALID), MediaType.APPLICATION_JSON));
 
-        assertThat(extractor.extract(CV).skills()).hasSize(1);
+        assertThat(extractor.extract(CV).skills().all()).hasSize(2);
         server.verify();
     }
 
@@ -140,6 +146,19 @@ class MistralProfileExtractorTest {
                 .andRespond(withSuccess(chat("not json"), MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> extractor.extract(CV)).isInstanceOf(ModelProcessingException.class);
+        server.verify();
+    }
+
+    @Test
+    void retriesWhenAPartOfTheSkillsIsMissing() {
+        MistralProfileExtractor extractor = extractor("key");
+        server.expect(requestTo("https://mistral.test/v1/chat/completions"))
+                .andRespond(withSuccess(chat(VALID.replace("\"projects\":[],", "")), MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://mistral.test/v1/chat/completions"))
+                .andExpect(jsonPath("$.messages[3].content").value(containsString("projects")))
+                .andRespond(withSuccess(chat(VALID), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(CV).skills().projects()).isEmpty();
         server.verify();
     }
 
@@ -171,5 +190,17 @@ class MistralProfileExtractorTest {
 
         assertThatThrownBy(() -> extractor.extract(CV)).isInstanceOf(ModelProcessingException.class);
         server.verify();
+    }
+
+    @Test
+    void asksForExactlyWhatTheReadingHolds() {
+        JsonNode schema = ModelPrompt.load("TEST", List.of("cv"), "cv-profile", mapper).schema();
+        JsonNode fields = schema.path("properties");
+
+        assertSameFields(schema, CvReading.class);
+        assertSameFields(fields.path("experience").path("items"), Experience.class);
+        assertSameFields(fields.path("education").path("items"), Education.class);
+        assertSameFields(fields.path("skills"), CvReading.Skills.class);
+        assertSameFields(fields.path("languages").path("items"), Language.class);
     }
 }

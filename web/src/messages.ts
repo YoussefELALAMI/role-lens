@@ -10,6 +10,15 @@ export const AD_NOT_READ =
 
 export const CV_TOO_BIG = "This file is over 5 MB. Export your CV as a lighter PDF, for example with smaller pictures.";
 
+export const LAST_CV_NOT_LOADED =
+  "The CV you uploaded last could not be loaded. Reload the page to try again, or upload it once more.";
+
+export const CV_OUTDATED =
+  "An earlier version of RoleLens read this CV, and missed some skills. The PDF itself isn't kept: upload it again to " +
+  "see them all, with your match reports.";
+
+export const CV_REPLACED = "Your CV was replaced in another window. Reload this page to see the last one.";
+
 const CV_BROKEN = "This file could not be opened as a PDF. Export your CV again, then upload the new file.";
 
 /** The API's refusals of a CV (CvService) say what is wrong, but not what to do about it. */
@@ -35,6 +44,14 @@ export function cvErrorFor(error: unknown): string {
   const reason = refusal(error);
   if (reason === null) return "The CV could not be uploaded. Try again in a moment.";
   return CV_REFUSALS[reason] ?? reason;
+}
+
+export function matchErrorFor(error: unknown): string {
+  return refusal(error) ?? "The ad could not be compared with your CV this time. Try again in a moment.";
+}
+
+export function openErrorFor(error: unknown): string {
+  return refusal(error) ?? "This ad could not be opened. Try again in a moment.";
 }
 
 /** Why the API said no. null when it broke or can't be reached: "Bad Gateway" helps nobody. */

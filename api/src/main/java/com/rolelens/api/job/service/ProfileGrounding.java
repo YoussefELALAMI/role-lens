@@ -1,62 +1,89 @@
 package com.rolelens.api.job.service;
 
+import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
+import com.rolelens.api.job.dto.CvProfile.Education;
+import com.rolelens.api.job.dto.CvProfile.Experience;
+import com.rolelens.api.job.dto.CvProfile.Skill;
+import com.rolelens.api.job.dto.CvReading;
+import com.rolelens.api.job.utilities.CvTechnologies;
+import com.rolelens.api.job.utilities.CvText;
+import com.rolelens.api.job.utilities.Words;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.regex.Pattern;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * The grounding check: "the model reads, your code decides". A skill survives only if its quote
- * is found in the CV text, ignoring case and extra whitespace, and is more than the skill's name:
- * "Java" proven by "Java" proves nothing. No quote, no skill.
+ * The grounding check: "the model reads, your code decides". The model only names the skills. The code
+ * drops the ones that the CV doesn't have, adds the technologies that the model missed, and finds the line
+ * that shows each skill. It also takes away the months that the CV doesn't give.
  * <p>
- * Logs the kept and dropped counts only, never a quote or the CV text.
+ * Logs counts only, never a skill, a line or the CV text.
  */
 public final class ProfileGrounding {
 
     private static final Logger log = LoggerFactory.getLogger(ProfileGrounding.class);
 
-    /** Any run of whitespace, Unicode included: PDF text often holds non-breaking spaces. */
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
-
     private ProfileGrounding() {
     }
 
-    /** The profile without its ungrounded skills, and how many were dropped. */
+    /** The profile with the skills that the CV really has, and how many names were dropped. */
     public record Result(CvProfile profile, int dropped) {
     }
 
-    public static Result ground(CvProfile profile, String cvText) {
-        String text = normalize(cvText);
+    public static Result ground(CvReading reading, CvText cv) {
+        Set<String> read = namesIn(reading.skills().all());
+        Set<String> listed = namesIn(reading.skills().skillsSection());
+        List<String> found = read.stream().filter(cv::says).toList();
+        int dropped = read.size() - found.size();
 
-        List<CvProfile.Skill> kept = profile.skills().stream()
-                .filter(skill -> isGrounded(skill, text))
+        // "REST" before "REST APIs": the shorter name of a skill is found in more places.
+        List<String> missed = cv.technologies().names().stream().filter(name -> !isAnEmployer(name, reading)).toList();
+        List<String> names = Stream.concat(found.stream(), missed.stream())
+                .sorted(Comparator.comparingInt(name -> Words.of(name).size()))
                 .toList();
-        int dropped = profile.skills().size() - kept.size();
 
-        log.info("GROUND_CV skillsKept={} skillsDropped={}", kept.size(), dropped);
+        List<Skill> skills = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String name : names) {
+            if (seen.addAll(CvTechnologies.skillsIn(name, !listed.contains(name)))) {
+                skills.add(new Skill(name, cv.bestLineWith(name)));
+            }
+        }
 
-        CvProfile grounded = new CvProfile(profile.experience(), profile.education(), kept, profile.languages());
-        return new Result(grounded, dropped);
+        log.info("GROUND_CV skillsRead={} skillsDropped={} skillsKept={}", read.size(), dropped, skills.size());
+        CvProfile profile = new CvProfile(
+                reading.experience().stream().map(job -> new Experience(job.title(), job.employer(),
+                        asWritten(job.startDate(), cv), asWritten(job.endDate(), cv))).toList(),
+                reading.education().stream().map(study -> new Education(study.degree(), study.institution(),
+                        study.fieldOfStudy(), asWritten(study.startDate(), cv), asWritten(study.endDate(), cv))).toList(),
+                skills, reading.languages());
+        return new Result(profile, dropped);
     }
 
-    private static boolean isGrounded(CvProfile.Skill skill, String normalizedCvText) {
-        String quote = normalize(skill.quote());
-        // An empty quote is "contained" in every text: treat it as no quote.
-        if (quote.isEmpty() || quote.equals(normalize(skill.name()))) {
-            return false;
-        }
-        return normalizedCvText.contains(quote);
+    /** "Support engineer, Datadog": there, it isn't a tool. */
+    private static boolean isAnEmployer(String name, CvReading reading) {
+        return reading.experience().stream().map(Experience::employer).filter(Objects::nonNull)
+                .anyMatch(employer -> Words.of(employer).containsAll(Words.of(name)));
     }
 
-    /** Lower case, every whitespace run collapsed to one space, trimmed. Accents are kept. */
-    static String normalize(String s) {
-        if (s == null) {
-            return "";
-        }
-        return WHITESPACE.matcher(s).replaceAll(" ").trim().toLowerCase(Locale.ROOT);
+    /** "2021 – 2025" has no month. The model is told so, and still answers January and December at times. */
+    private static CvDate asWritten(CvDate date, CvText cv) {
+        boolean isMadeUp = date != null && date.hasMonth() && !cv.says(date.earliestMonth());
+        return isMadeUp ? CvDate.of(date.year()) : date;
+    }
+
+    private static Set<String> namesIn(List<String> skills) {
+        return skills.stream().flatMap(skill -> CvTechnologies.namesIn(skill).stream())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 }

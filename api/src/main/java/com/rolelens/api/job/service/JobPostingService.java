@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class JobPostingService {
@@ -36,6 +37,7 @@ public class JobPostingService {
             + "Paste the job ad only, without the rest of the page.";
     static final String NOT_A_JOB_AD = "This text doesn't look like a job ad. "
             + "Paste one whole ad, from the job title to the profile they are looking for.";
+    static final String UNKNOWN_POSTING = "This job ad isn't saved here. Paste it again.";
 
     private final JobPostingRepository repository;
     private final PostingAnalysisService analysisService;
@@ -111,5 +113,19 @@ public class JobPostingService {
                 .stream()
                 .map(PostingResponse::from)
                 .toList();
+    }
+
+    /** @throws ResponseStatusException 404 when the ad isn't in the list of saved ads */
+    @Transactional(readOnly = true)
+    public PostingDetails find(UUID id) {
+        return repository.findById(id)
+                .filter(posting -> posting.getExtractionStatus() != ExtractionStatus.NOT_A_JOB_AD)
+                .map(PostingDetails::from)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, UNKNOWN_POSTING));
+    }
+
+    /** Deletes the ad and its match reports. An ad that is already gone is fine: that is what was asked. */
+    public void delete(UUID id) {
+        repository.deleteById(id);
     }
 }

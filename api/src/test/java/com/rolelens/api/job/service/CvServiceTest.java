@@ -1,8 +1,9 @@
 package com.rolelens.api.job.service;
 
 import com.rolelens.api.job.dto.CvAnalysisResult;
-import com.rolelens.api.job.dto.CvUploadResponse;
+import com.rolelens.api.job.dto.CvDetails;
 import com.rolelens.api.job.entity.Cv;
+import com.rolelens.api.job.entity.CvProfileEntity;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import com.rolelens.api.job.repository.CvRepository;
 import com.rolelens.api.support.TestPdfs;
@@ -20,17 +21,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,14 +48,11 @@ class CvServiceTest {
     @Mock
     private CvAnalysisService analysisService;
 
-    @Mock
-    private ObjectMapper objectMapper;
-
     private CvService service;
 
     @BeforeEach
     void setUp() {
-        service = new CvService(repository, analysisService, objectMapper);
+        service = new CvService(repository, analysisService);
         // Behave like a real repository: hand back whatever was saved.
         lenient().when(repository.save(any(Cv.class))).thenAnswer(call -> call.getArgument(0));
         lenient().when(repository.findByFileSha256(any())).thenReturn(Optional.empty());
@@ -119,7 +116,7 @@ class CvServiceTest {
         MockMultipartFile file =
                 new MockMultipartFile("file", "cv.pdf", "Application/PDF", TestPdfs.withLines("Jane Doe"));
 
-        CvUploadResponse response = service.uploadCV(file);
+        CvDetails response = service.uploadCV(file);
 
         assertThat(response.rawText()).contains("Jane Doe");
     }
@@ -165,7 +162,7 @@ class CvServiceTest {
 
     @Test
     void acceptsAPdfWithExactlyOneHundredPages() {
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withPages(100, "Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withPages(100, "Jane Doe")));
 
         assertThat(response.rawText()).contains("Jane Doe");
     }
@@ -192,7 +189,7 @@ class CvServiceTest {
     void returnsTheExtractedTextEvenWhenAnalysisFails() {
         when(analysisService.analyze(any(), any())).thenThrow(new ModelProcessingException("model is down"));
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
         assertThat(response.rawText()).contains("Jane Doe");
     }
@@ -226,18 +223,64 @@ class CvServiceTest {
     // ----- uploading the same file again -----------------------------------
 
     @Test
-    void reusesTheStoredCvForIdenticalBytes() {
-        Cv existing = new Cv("old-name.pdf", new byte[32], 1, "stored text from the first upload");
+    void readsTheSameFileAgainAndKeepsItsRow() {
+        // An earlier version of RoleLens had put two lines together.
+        Cv existing = new Cv("old-name.pdf", new byte[32], 1, "Python, Django,Docker");
         var uploadedBefore = existing.getUploadedAt();
         when(repository.findByFileSha256(any())).thenReturn(Optional.of(existing));
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("different text now")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Python, Django,", "Docker")));
 
-        // The text is not extracted again: the stored row is the source of truth.
-        assertThat(response.rawText()).isEqualTo("stored text from the first upload");
-        assertThat(existing.getFileName()).isEqualTo("old-name.pdf");
+        assertThat(response.rawText().lines()).containsExactly("Python, Django,", "Docker");
+        assertThat(response.fileName()).isEqualTo("cv.pdf");
+        assertThat(existing.getRawText()).isEqualTo(response.rawText());
+        assertThat(existing.getFileName()).isEqualTo("cv.pdf");
         assertThat(existing.getUploadedAt()).isAfterOrEqualTo(uploadedBefore);
-        verify(analysisService).analyze(any(), eq("stored text from the first upload"));
+        verify(repository, org.mockito.Mockito.atLeastOnce()).save(existing);
+        verify(analysisService).analyze(any(), org.mockito.ArgumentMatchers.contains("Docker"));
+    }
+
+    // ----- the last CV uploaded --------------------------------------------
+
+    /** What is stored about a CV that was read before. */
+    private CvProfileEntity storedReading() {
+        CvProfileEntity reading = new CvProfileEntity(null);
+        reading.replace(JsonNodeFactory.instance.objectNode().put("skills", "Java"), 0, "prompt", "2",
+                OffsetDateTime.now());
+        when(analysisService.lastReadingOf(any())).thenReturn(Optional.of(reading));
+        return reading;
+    }
+
+    @Test
+    void hasNoCvBeforeTheFirstUpload() {
+        when(repository.findFirstByOrderByUploadedAtDesc()).thenReturn(Optional.empty());
+
+        assertThat(service.current()).isEmpty();
+    }
+
+    @Test
+    void givesTheLastCvWithItsReadingWithoutAskingTheModel() {
+        CvProfileEntity reading = storedReading();
+        when(repository.findFirstByOrderByUploadedAtDesc())
+                .thenReturn(Optional.of(new Cv("jane.pdf", new byte[32], 1, "Jane Doe")));
+
+        assertThat(service.current()).hasValueSatisfying(cv -> {
+            assertThat(cv.fileName()).isEqualTo("jane.pdf");
+            assertThat(cv.rawText()).isEqualTo("Jane Doe");
+            assertThat(cv.profile()).isEqualTo(reading.getProfile());
+            assertThat(cv.outdated()).isFalse();
+        });
+        verify(analysisService, never()).analyze(any(), any());
+    }
+
+    @Test
+    void saysWhenTheReadingComesFromAnEarlierVersion() {
+        CvProfileEntity reading = storedReading();
+        when(analysisService.isOutdated(reading)).thenReturn(true);
+        when(repository.findFirstByOrderByUploadedAtDesc())
+                .thenReturn(Optional.of(new Cv("jane.pdf", new byte[32], 1, "Jane Doe")));
+
+        assertThat(service.current()).hasValueSatisfying(cv -> assertThat(cv.outdated()).isTrue());
     }
 
     // ----- analysis outcomes -----------------------------------------------
@@ -246,10 +289,10 @@ class CvServiceTest {
     void returnsTheAnalysisAndStoresTheFindings() {
         JsonNode view = JsonNodeFactory.instance.objectNode().put("sections", 3);
         JsonNode findings = JsonNodeFactory.instance.arrayNode().add("two-column layout");
-        JsonNode profile = JsonNodeFactory.instance.objectNode().put("name", "Jane Doe");
+        JsonNode profile = storedReading().getProfile();
         when(analysisService.analyze(any(), any())).thenReturn(new CvAnalysisResult(view, findings, profile));
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
         assertThat(response.atsView()).isEqualTo(view);
         assertThat(response.atsFindings()).isEqualTo(findings);
@@ -264,26 +307,27 @@ class CvServiceTest {
     void usesEmptyFindingsWhenTheAnalysisHasNone() {
         when(analysisService.analyze(any(), any())).thenReturn(new CvAnalysisResult(null, null, null));
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
         assertThat(response.atsFindings().isArray()).isTrue();
         assertThat(response.atsFindings().size()).isZero();
     }
 
     @Test
-    void fallsBackToTheStoredFindingsWhenTheModelFails() {
+    void keepsTheLastReadingWhenTheModelFails() {
         JsonNode previous = JsonNodeFactory.instance.arrayNode().add("from an earlier run");
         Cv existing = new Cv("cv.pdf", new byte[32], 1, "some text");
         existing.updateFindings(previous);
         when(repository.findByFileSha256(any())).thenReturn(Optional.of(existing));
+        JsonNode lastProfile = storedReading().getProfile();
         when(analysisService.analyze(any(), any())).thenThrow(new ModelProcessingException("timeout"));
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
         assertThat(response.atsView()).isNull();
-        assertThat(response.profile()).isNull();
+        assertThat(response.profile()).isEqualTo(lastProfile);
         assertThat(response.atsFindings()).isEqualTo(previous);
-        assertThat(response.rawText()).isEqualTo("some text");
+        assertThat(response.rawText()).contains("Jane Doe");
     }
 
     @Test
@@ -291,7 +335,7 @@ class CvServiceTest {
         // Defensive: a null result must not break the upload.
         when(analysisService.analyze(any(), any())).thenReturn(null);
 
-        CvUploadResponse response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
+        CvDetails response = service.uploadCV(pdf(TestPdfs.withLines("Jane Doe")));
 
         assertThat(response.atsView()).isNull();
         assertThat(response.profile()).isNull();

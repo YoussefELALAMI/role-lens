@@ -56,9 +56,11 @@ async function readErrorMessage(response: Response): Promise<string> {
 export const httpClient = {
   get: <T>(path: string): Promise<T> => request<T>(path, { method: "GET" }),
 
-  post: <T>(path: string, body: unknown): Promise<T> =>
+  post: <T>(path: string, body?: unknown): Promise<T> =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) }),
 
   postForm: <T>(path: string, form: FormData): Promise<T> =>
     request<T>(path, { method: "POST", body: form }),
+
+  delete: (path: string): Promise<void> => request<void>(path, { method: "DELETE" }),
 };

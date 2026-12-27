@@ -9,4 +9,7 @@ import java.util.UUID;
 public interface CvRepository extends JpaRepository<Cv, UUID> {
 
     Optional<Cv> findByFileSha256(byte[] fileSha256);
+
+    /** The current CV: the last one uploaded, or uploaded again. */
+    Optional<Cv> findFirstByOrderByUploadedAtDesc();
 }

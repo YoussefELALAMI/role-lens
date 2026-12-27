@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import type { ExtractedPosting, PostingDetails, RemotePolicy } from "../api/postings";
 import { useFocusWhenFree } from "../focus";
 import { markAd } from "../marks";
@@ -10,6 +10,10 @@ interface PostingPanelProps {
   text: string;
   /** What was read in it. null while it is being read. */
   details: PostingDetails | null;
+  /** The buttons that show the report in the place of the text, when there can be one. */
+  choice?: ReactNode;
+  /** The report, shown in the place of the text. */
+  report?: ReactNode;
 }
 
 const REMOTE_LABELS: Record<RemotePolicy, string> = {
@@ -19,7 +23,7 @@ const REMOTE_LABELS: Record<RemotePolicy, string> = {
 };
 
 /** The job ad, with what it requires, what is only a plus, and what it doesn't say. */
-export default function PostingPanel({ text, details }: PostingPanelProps) {
+export default function PostingPanel({ text, details, choice, report }: PostingPanelProps) {
   const posting = details?.posting ?? null;
   const marked = useMemo(() => markAd(text, posting), [text, posting]);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -57,15 +61,20 @@ export default function PostingPanel({ text, details }: PostingPanelProps) {
         )}
       </header>
 
-      <MarkedText
-        {...marked}
-        summary={
-          posting ? summaryOf(posting) : "Looking for what it requires. This usually takes a few seconds."
-        }
-        language={posting?.language}
-      >
-        {posting && <p className="remark">Personality traits are not marked, because a CV can't show them.</p>}
-      </MarkedText>
+      {choice}
+      {report}
+      {/* The text stays there behind the report, with what was selected in it. */}
+      <div hidden={Boolean(report)}>
+        <MarkedText
+          {...marked}
+          summary={
+            posting ? summaryOf(posting) : "Looking for what it requires. This usually takes a few seconds."
+          }
+          language={posting?.language}
+        >
+          {posting && <p className="remark">Personality traits are not marked, because a CV can't show them.</p>}
+        </MarkedText>
+      </div>
     </article>
   );
 }

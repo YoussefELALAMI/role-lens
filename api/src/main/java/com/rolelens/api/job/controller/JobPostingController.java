@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/postings")
@@ -36,5 +37,16 @@ public class JobPostingController {
     @GetMapping
     public List<PostingResponse> findAll() {
         return service.findAll();
+    }
+
+    @GetMapping("/{postingId}")
+    public PostingDetails find(@PathVariable UUID postingId) {
+        return service.find(postingId);
+    }
+
+    @DeleteMapping("/{postingId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID postingId) {
+        service.delete(postingId);
     }
 }

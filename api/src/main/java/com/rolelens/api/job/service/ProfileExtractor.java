@@ -1,14 +1,14 @@
 package com.rolelens.api.job.service;
 
-import com.rolelens.api.job.dto.CvProfile;
+import com.rolelens.api.job.dto.CvReading;
 import com.rolelens.api.job.exception.ModelProcessingException;
 
 /**
- * Turns the text of a CV into a structured profile. Hides the model provider (ADR-002):
- * the rest of the code depends on this interface, never on an SDK.
+ * Reads the text of a CV: its jobs, its education, its languages and the names of its skills. Hides the
+ * model provider (ADR-002): the rest of the code depends on this interface, never on an SDK.
  * <p>
- * The result is schema-valid but not yet grounded: skills may carry quotes that are not in the CV.
- * Checking that is the caller's job ("the model reads, your code decides").
+ * The answer is valid but not yet checked: it can name a skill that the CV doesn't have, or miss one.
+ * That is the caller's job ("the model reads, your code decides").
  */
 public interface ProfileExtractor {
 
@@ -18,7 +18,7 @@ public interface ProfileExtractor {
     /**
      * @param cvText the text extracted from the PDF, as is
      * @throws ModelProcessingException when the model is unreachable, times out, or still returns
-     *                                  an invalid profile after the single retry
+     *                                  an invalid answer after the single retry
      */
-    CvProfile extract(String cvText) throws ModelProcessingException;
+    CvReading extract(String cvText) throws ModelProcessingException;
 }

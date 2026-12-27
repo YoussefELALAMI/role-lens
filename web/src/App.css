@@ -73,7 +73,8 @@
 }
 
 .top a,
-.link {
+.link,
+.saved-title {
   color: inherit;
   text-align: left;
   text-decoration: underline;
@@ -82,7 +83,8 @@
 }
 
 .top a:hover,
-.link:hover {
+.link:hover,
+.saved-title:hover {
   text-decoration-color: currentColor;
 }
 
@@ -97,15 +99,25 @@
   font-weight: 500;
 }
 
+/* What failed, and the button to try again */
+.failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
 /* Something is being read. The line only moves: nobody knows how far it is. */
 .source.is-working,
-.is-working .summary {
+.is-working .summary,
+.is-working .verdict {
   position: relative;
   overflow: hidden;
 }
 
 .source.is-working::after,
-.is-working .summary::after {
+.is-working .summary::after,
+.is-working .verdict::after {
   content: "";
   position: absolute;
   bottom: 0;
@@ -129,6 +141,7 @@
 
 /* ---------- Home: the ad first, the CV beside it ---------- */
 .side {
+  position: relative; /* what is hidden inside it doesn't make the page longer */
   display: grid;
   align-content: start;
   gap: var(--space-6);
@@ -219,13 +232,16 @@ textarea::-webkit-scrollbar-thumb,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-5);
+  gap: var(--space-3) var(--space-4);
   padding: var(--space-4);
 }
 
-.box-foot p,
-.source > :nth-child(2) {
+.box-foot p {
   flex: 1 1 var(--field);
+}
+
+.source > :nth-child(2) {
+  flex: 1 1 100%;
 }
 
 /* On a phone the button takes the whole width */
@@ -263,6 +279,16 @@ textarea::-webkit-scrollbar-thumb,
 
 .icon {
   display: none;
+}
+
+/* The same hand for every drawing */
+.icon,
+.btn-icon svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Where the file will go: in the frame, or in the place of the CV that was read */
@@ -334,40 +360,91 @@ textarea::-webkit-scrollbar-thumb,
   }
 }
 
-.saved-failed {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
-}
-
-.saved-list li {
+.saved-list > li {
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: var(--space-5);
-  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
+  align-items: center;
   padding: var(--space-3) 0;
   border-top: 1px solid var(--line);
 }
 
-.saved-list li:last-child {
+.saved-list > li:last-child {
   border-bottom: 1px solid var(--line);
 }
 
-/* The title of an ad that was not read is its first line, however long */
 .saved-title {
-  display: -webkit-box;
-  overflow: hidden;
   font-family: var(--serif);
   font-size: var(--text);
+}
+
+/* The title of an ad that was not read is its first line, however long */
+.saved-title span {
+  display: -webkit-box;
+  overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.saved-list time,
-.saved-company {
+/* The whole row opens the ad */
+.saved-title:enabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.saved-title:disabled {
+  text-decoration: none;
+  cursor: default;
+}
+
+.saved-list .facts {
+  margin-top: 0;
   color: var(--muted);
+}
+
+.saved-list .error {
+  grid-column: 1 / -1;
+}
+
+/* Over the row, on both of its lines */
+.btn-icon {
+  position: relative;
+  grid-area: 1 / 2 / span 2;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  color: var(--muted);
+  border-radius: var(--round-small);
+}
+
+.btn-icon:hover {
+  color: var(--ink);
+  background: var(--margin);
+}
+
+.btn-icon svg {
+  width: var(--icon);
+}
+
+.saved-question {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.saved-question p {
+  flex: 1 1 var(--field);
+}
+
+.btn-delete {
+  color: var(--error);
 }
 
 /* ---------- Reading: a document, and its margin ---------- */
@@ -499,6 +576,80 @@ textarea::-webkit-scrollbar-thumb,
   margin-top: var(--space-6);
 }
 
+/* ---------- The match report ---------- */
+.verdict {
+  margin: var(--space-5) 0 var(--space-6);
+}
+
+.is-working .verdict {
+  padding-bottom: var(--space-4);
+}
+
+.not-met,
+.score {
+  margin-bottom: var(--space-2);
+}
+
+.not-met {
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: var(--leading-title);
+  letter-spacing: var(--tight);
+}
+
+.score {
+  color: var(--muted);
+  font-size: var(--text);
+}
+
+.score b {
+  margin-right: var(--space-1);
+  color: var(--ink);
+  font-size: var(--score);
+  line-height: var(--leading-title);
+  letter-spacing: calc(2 * var(--tight));
+}
+
+.requirements {
+  margin-bottom: var(--space-6);
+}
+
+/* The lines stay in the text: the margin has none */
+.requirements > li > :first-child {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.requirements > li > :first-child:not(:last-child) {
+  padding-bottom: 0;
+}
+
+.requirements .note {
+  padding-right: 0;
+}
+
+.wanted {
+  font-family: var(--serif);
+  font-size: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* The line of the CV, a click away from its place */
+.quote {
+  margin-top: var(--space-1);
+  padding-left: var(--space-3);
+  color: var(--muted);
+  font-family: var(--serif);
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--line);
+}
+
+.quote:hover {
+  color: var(--ink);
+  border-color: currentColor;
+}
+
 /* ---------- Marks and notes ---------- */
 mark {
   --thick: 80%;
@@ -545,9 +696,40 @@ mark.is-plus {
   color: var(--ink);
 }
 
+/* The skills of a line follow each other, like the words of a list */
+.notes:has(.is-skill) {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.note.is-skill:not(:last-child)::after {
+  content: ",";
+}
+
 /* Picked out: an ink box round the words, and their note in ink */
 mark.is-selected {
   outline: 2px solid var(--ink);
+}
+
+/* The lines that the report asked for: one box round all of them */
+.is-chosen .line {
+  position: relative;
+}
+
+.is-chosen .line::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-2));
+  border: 2px solid var(--ink);
+  pointer-events: none;
+}
+
+.is-chosen + .is-chosen .line::after {
+  border-top: 0;
+}
+
+.is-chosen:has(+ .is-chosen) .line::after {
+  border-bottom: 0;
 }
 
 .note[aria-pressed="true"] {
@@ -585,20 +767,23 @@ mark.is-selected {
 
 .switch button {
   min-height: var(--control);
+  margin-bottom: -1px; /* on the line below them */
   padding: 0 var(--space-2);
   color: var(--muted);
   font-weight: 600;
+  border-bottom: 2px solid transparent;
   outline-offset: -2px; /* the top of the screen would cut it */
 }
 
 .switch button[aria-pressed="true"] {
   color: var(--ink);
-  box-shadow: inset 0 -2px var(--ink);
+  border-color: currentColor;
 }
 
 @media (max-width: 74.99em) {
   .is-reading .is-on-job .side-cv,
-  .is-reading .is-on-cv .side-job {
+  .is-reading .is-on-cv .side-job,
+  .is-beside-cv {
     display: none;
   }
 }
@@ -610,11 +795,6 @@ mark.is-selected {
     flex-shrink: 0;
     width: var(--icon);
     margin-right: calc(-1 * var(--space-2));
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   .top a {
@@ -630,6 +810,10 @@ mark.is-selected {
   .box-foot .btn,
   .source .btn {
     flex-grow: 0;
+  }
+
+  .source > :nth-child(2) {
+    flex-basis: var(--field);
   }
 
   /* A title and two lines of facts for both, so that the two documents start at the same height */
@@ -696,6 +880,14 @@ mark.is-selected {
     padding: 0;
   }
 
+  .requirements > li > :first-child:not(:last-child) {
+    padding-bottom: var(--space-3);
+  }
+
+  .requirements .notes {
+    margin-top: var(--space-3);
+  }
+
   /* A second line of note can go down beside the next line of text, when that one has no note */
   .row:not(:last-child, :has(+ .row .notes)) .notes {
     margin-bottom: calc(-1 * var(--space-5));
@@ -704,6 +896,17 @@ mark.is-selected {
   .note {
     width: 100%;
     margin: 0;
+  }
+
+  .note.is-skill {
+    width: auto;
+    padding: 0;
+  }
+
+  .side-cv.has-margin .notes {
+    justify-content: flex-end;
+    column-gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
   }
 
   .side-cv.has-margin .note {
@@ -715,23 +918,35 @@ mark.is-selected {
     padding: var(--space-1) var(--space-2);
   }
 
-  /* The pointer on one shows the other */
-  .note:not([aria-pressed="true"]):hover,
+  /* The pointer on one shows the other. A skill has the same name in the text and in the margin. */
+  button.note:not([aria-pressed="true"]):hover,
   .row:has(mark.is-plus:hover) .note.is-plus:not([aria-pressed="true"]),
-  .row:has(mark:not(.is-plus):hover) .note:not(.is-plus, [aria-pressed="true"]) {
+  .row:has(mark.is-required:hover) .note.is-required:not([aria-pressed="true"]) {
     background: var(--page);
   }
 
   .row:has(.note.is-plus:hover) mark.is-plus:not(.is-selected),
-  .row:has(.note:not(.is-plus):hover) mark:not(.is-plus, .is-selected) {
+  .row:has(.note.is-required:hover) mark.is-required:not(.is-selected) {
     outline: 1px solid var(--edge);
   }
 }
 
 /* ---------- From 1200px: the two sides, and their margins meet in the middle ---------- */
 @media (min-width: 75em) {
-  .switch {
+  .switch:not(.is-beside-cv) {
     display: none;
+  }
+
+  /* In the text, at the height of what was found in the CV. It stays there when the text goes up. */
+  .is-beside-cv {
+    top: calc(-1 * var(--space-6));
+    gap: var(--space-4);
+    margin-top: calc(var(--space-4) + 1lh + var(--space-3) - var(--control));
+    padding: 0;
+  }
+
+  .is-beside-cv button {
+    padding: 0;
   }
 
   .sides {

@@ -1,8 +1,9 @@
 package com.rolelens.api.job.controller;
 
-import com.rolelens.api.job.dto.CvUploadResponse;
+import com.rolelens.api.job.dto.CvDetails;
 import com.rolelens.api.job.service.CvService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,13 +24,21 @@ public class CvController {
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<CvUploadResponse> uploadCv(
+    public ResponseEntity<CvDetails> uploadCv(
             @RequestParam("file") MultipartFile file
             ) {
-        CvUploadResponse response = service.uploadCV(file);
+        CvDetails response = service.uploadCV(file);
 
         return ResponseEntity
                 .created(URI.create("/api/cv/" + response.id()))
                 .body(response);
+    }
+
+    /** The last CV uploaded. 204 when there is none yet: nothing is wrong on a first visit. */
+    @GetMapping("/current")
+    public ResponseEntity<CvDetails> current() {
+        return service.current()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

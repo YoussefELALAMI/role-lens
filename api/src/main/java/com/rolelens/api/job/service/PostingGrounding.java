@@ -6,18 +6,15 @@ import com.rolelens.api.job.dto.PostingReading;
 import com.rolelens.api.job.dto.PostingReading.Importance;
 import com.rolelens.api.job.dto.PostingReading.LabelledRequirement;
 import com.rolelens.api.job.enums.RequirementType;
+import com.rolelens.api.job.utilities.SpokenLanguages;
+import com.rolelens.api.job.utilities.Words;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,21 +24,14 @@ import java.util.regex.Pattern;
  * ad really asks for: no attitude, nothing the ad says isn't needed, nothing said twice, and no
  * requirement with a word that isn't in the ad.
  * <p>
- * The check is word by word, not the exact quote asked of a CV: "Git, Docker and Kubernetes" gives
- * "Docker" and "experience with Kubernetes", and dropping one of them would hide a must-have.
+ * The check is word by word, not on the whole phrase: "Git, Docker and Kubernetes" gives "Docker" and
+ * "experience with Kubernetes", and dropping one of them would hide a must-have.
  * <p>
  * Logs counts only, never a requirement or the ad text.
  */
 public final class PostingGrounding {
 
     private static final Logger log = LoggerFactory.getLogger(PostingGrounding.class);
-
-    /** Letters and digits, with the ending of C++ and C#. "Node.js" is two words, "3+" is "3". */
-    private static final Pattern WORD =
-            Pattern.compile("\\p{L}[\\p{L}\\p{N}]*(?:[+#]+(?![\\p{L}\\p{N}]))?|\\p{N}+");
-
-    /** What is left of "Développeur" once decomposed and stripped of these is "Developpeur". */
-    private static final Pattern ACCENTS = Pattern.compile("\\p{M}+");
 
     private static final Pattern TRAILING_PUNCTUATION = Pattern.compile("[\\s.,;:…]+$");
 
@@ -60,9 +50,6 @@ public final class PostingGrounding {
             "de", "du", "des", "d", "l", "la", "le", "les", "en", "avec", "et",
             "connaissance", "connaissances", "maitrise", "capacite", "competences");
 
-    /** "english", "anglais" and "anglaise" all give "English", for every language Java knows. */
-    private static final Map<String, String> LANGUAGE_NAMES = languageNames();
-
     private PostingGrounding() {
     }
 
@@ -71,10 +58,10 @@ public final class PostingGrounding {
     }
 
     public static Result ground(PostingReading reading, String adText) {
-        Set<String> adWords = words(adText);
+        Set<String> adWords = new HashSet<>(Words.of(adText));
         List<Requirement> mustHaves = new ArrayList<>();
         List<Requirement> niceToHaves = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        Set<List<String>> seen = new HashSet<>();
         int notRequirements = 0;
         int dropped = 0;
 
@@ -84,11 +71,11 @@ public final class PostingGrounding {
                 notRequirements++;
             } else if (!isInAd(text, adWords)) {
                 dropped++;
-            } else if (seen.add(ProfileGrounding.normalize(text))) {
+            } else if (seen.add(Words.of(text))) {
                 boolean required = candidate.importance() == Importance.REQUIRED;
                 List<Requirement> list = required ? mustHaves : niceToHaves;
                 String id = (required ? "R" : "N") + (list.size() + 1);
-                list.add(new Requirement(id, candidate.type(), text));
+                list.add(new Requirement(id, typeOf(candidate), text));
             }
         }
 
@@ -113,14 +100,22 @@ public final class PostingGrounding {
         return switch (candidate.type()) {
             case ATTITUDE -> true;
             case DEGREE, EXPERIENCE -> candidate.importance() == Importance.NOT_NEEDED
-                    || NOTHING_ASKED.matcher(plain(candidate.text().strip())).lookingAt();
+                    || NOTHING_ASKED.matcher(Words.plain(candidate.text().strip())).lookingAt();
             default -> candidate.importance() == Importance.NOT_NEEDED;
         };
     }
 
+    /** The model filed "fluent in English" under technologies. No technology has the name of a language. */
+    private static RequirementType typeOf(LabelledRequirement candidate) {
+        boolean namesALanguage = !SpokenLanguages.namedIn(candidate.text()).isEmpty();
+        return candidate.type() == RequirementType.TECHNOLOGY && namesALanguage
+                ? RequirementType.LANGUAGE : candidate.type();
+    }
+
     private static boolean isInAd(String text, Set<String> adWords) {
-        Set<String> said = words(text);
-        said.removeAll(NEUTRAL_WORDS);
+        List<String> said = Words.of(text).stream()
+                .filter(word -> !NEUTRAL_WORDS.contains(word))
+                .toList();
         return !said.isEmpty() && adWords.containsAll(said);
     }
 
@@ -132,45 +127,14 @@ public final class PostingGrounding {
     private static List<String> languagesNamedIn(List<Requirement> mustHaves) {
         return mustHaves.stream()
                 .filter(requirement -> requirement.type() == RequirementType.LANGUAGE)
-                .flatMap(requirement -> words(requirement.text()).stream())
-                .map(LANGUAGE_NAMES::get)
-                .filter(Objects::nonNull)
+                .flatMap(requirement -> SpokenLanguages.namedIn(requirement.text()).stream())
                 .distinct()
                 .toList();
-    }
-
-    private static Map<String, String> languageNames() {
-        Map<String, String> names = new HashMap<>();
-        for (String code : Locale.getISOLanguages()) {
-            String english = Locale.of(code).getDisplayLanguage(Locale.ENGLISH);
-            String french = plain(Locale.of(code).getDisplayLanguage(Locale.FRENCH));
-            // The last two are for "la langue anglaise" and "la langue italienne".
-            for (String name : List.of(plain(english), french, french + "e", french + "ne")) {
-                names.putIfAbsent(name, english);
-            }
-        }
-        return names;
     }
 
     /** "en" for "en" and "en-US"; null for anything else. */
     private static String languageCode(String language) {
         Matcher matcher = LANGUAGE_CODE.matcher(language == null ? "" : language.strip().toLowerCase(Locale.ROOT));
         return matcher.matches() ? matcher.group(1) : null;
-    }
-
-    /** Every word once, in order. */
-    private static Set<String> words(String text) {
-        Set<String> words = new LinkedHashSet<>();
-        Matcher matcher = WORD.matcher(plain(text));
-        while (matcher.find()) {
-            words.add(matcher.group());
-        }
-        return words;
-    }
-
-    /** In lower case and without accents: ads and the model don't always agree on them. */
-    private static String plain(String text) {
-        return ACCENTS.matcher(Normalizer.normalize(text, Normalizer.Form.NFD)).replaceAll("")
-                .toLowerCase(Locale.ROOT);
     }
 }

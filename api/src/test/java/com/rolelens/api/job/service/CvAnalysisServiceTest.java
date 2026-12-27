@@ -4,7 +4,7 @@ import com.rolelens.api.job.dto.CvAnalysisResult;
 import com.rolelens.api.job.dto.CvDate;
 import com.rolelens.api.job.dto.CvProfile;
 import com.rolelens.api.job.dto.CvProfile.Experience;
-import com.rolelens.api.job.dto.CvProfile.Skill;
+import com.rolelens.api.job.dto.CvReading;
 import com.rolelens.api.job.entity.CvProfileEntity;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import com.rolelens.api.job.repository.CvProfileRepository;
@@ -19,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -38,7 +39,7 @@ class CvAnalysisServiceTest {
     private static final UUID CV_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final Clock DEC_2026 = Clock.fixed(Instant.parse("2026-12-07T10:00:00Z"), ZoneOffset.UTC);
     private static final String CV_TEXT = """
-            Software Engineer, Sopra Steria, since 2025-01
+            Backend developer, Example Corp, since 2025-01
             Test automation in Java and Kafka.
             """;
 
@@ -54,11 +55,11 @@ class CvAnalysisServiceTest {
         lenient().when(repository.findById(any())).thenReturn(Optional.empty());
     }
 
-    private static CvProfile profile(Skill... skills) {
-        return new CvProfile(
-                List.of(new Experience("Software Engineer", "Sopra Steria", CvDate.of(2025, 1), null, null)),
+    private static CvReading reading(String... skills) {
+        return new CvReading(
+                List.of(new Experience("Backend developer", "Example Corp", CvDate.of(2025, 1), null)),
                 List.of(),
-                List.of(skills),
+                FakeProfileExtractor.skills(skills),
                 List.of());
     }
 
@@ -76,21 +77,19 @@ class CvAnalysisServiceTest {
     }
 
     @Test
-    void dropsTheSkillTheCvDoesNotShow() {
-        model.willReturn(profile(
-                new Skill("Java", "Test automation in Java"),
-                new Skill("Hibernate", "Spring Data JPA with Hibernate")));
+    void keepsTheSkillsThatTheCvHas() {
+        model.willReturn(reading("Java", "Hibernate"));
 
         CvAnalysisResult result = service.analyze(CV_ID, CV_TEXT);
 
-        assertThat(result.profile().get("skills")).hasSize(1);
-        assertThat(result.profile().get("skills").get(0).get("name").asString()).isEqualTo("Java");
+        // The model forgot Kafka, which the CV names.
+        assertThat(result.profile().get("skills").findValuesAsString("name")).containsExactly("Java", "Kafka");
         assertThat(savedRow().getProfile()).isEqualTo(result.profile());
     }
 
     @Test
     void savesTheProfileWithItsVersionsAndExperienceMonths() {
-        model.willReturn(profile(new Skill("Kafka", "in Java and Kafka")));
+        model.willReturn(reading("Kafka"));
 
         service.analyze(CV_ID, CV_TEXT);
 
@@ -105,7 +104,7 @@ class CvAnalysisServiceTest {
 
     @Test
     void writesDatesAsYearAndMonth() {
-        model.willReturn(profile());
+        model.willReturn(reading());
 
         CvAnalysisResult result = service.analyze(CV_ID, CV_TEXT);
 
@@ -116,12 +115,12 @@ class CvAnalysisServiceTest {
     void replacesTheExistingRowOfARe_uploadedCv() {
         CvProfileEntity existing = new CvProfileEntity(CV_ID);
         when(repository.findById(CV_ID)).thenReturn(Optional.of(existing));
-        model.willReturn(profile(new Skill("Java", "automation in Java")));
+        model.willReturn(reading("Java"));
 
         service.analyze(CV_ID, CV_TEXT);
 
         assertThat(savedRow()).isSameAs(existing);
-        assertThat(existing.getProfile().get("skills")).hasSize(1);
+        assertThat(existing.getProfile().get("skills")).hasSize(2);
     }
 
     @Test
@@ -138,5 +137,32 @@ class CvAnalysisServiceTest {
 
         assertThatThrownBy(() -> service.analyze(CV_ID, CV_TEXT)).isInstanceOf(ModelProcessingException.class);
         verify(repository, never()).save(any());
+    }
+
+    // ----- what was read before --------------------------------------------
+
+    private CvProfileEntity storedRow(String promptVersion, String schemaVersion) {
+        CvProfileEntity row = new CvProfileEntity(CV_ID);
+        row.replace(JsonMapper.builder().build().createObjectNode(), 0, promptVersion, schemaVersion, OffsetDateTime.now());
+        when(repository.findById(CV_ID)).thenReturn(Optional.of(row));
+        return row;
+    }
+
+    @Test
+    void givesTheLastReadingAndSaysWhenItIsOutdated() {
+        CvProfileEntity row = storedRow(FakeProfileExtractor.PROMPT_VERSION, CvProfile.SCHEMA_VERSION);
+
+        assertThat(service.lastReadingOf(CV_ID)).contains(row);
+        assertThat(service.isOutdated(row)).isFalse();
+
+        model.changePromptTo("fake-prompt-v2");
+        assertThat(service.isOutdated(row)).isTrue();
+    }
+
+    @Test
+    void leavesOutAReadingThatThisVersionCannotRead() {
+        storedRow(FakeProfileExtractor.PROMPT_VERSION, "0");
+
+        assertThat(service.lastReadingOf(CV_ID)).isEmpty();
     }
 }

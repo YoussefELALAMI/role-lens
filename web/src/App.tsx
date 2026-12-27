@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MAX_CV_SIZE_BYTES, uploadCv, type CvUploadResponse } from "./api/cvService";
 import {
   createPosting,
+  deletePosting,
+  getPosting,
   listPostings,
   MAX_AD_LENGTH,
   type PostingDetails,
@@ -11,47 +12,83 @@ import CvPanel from "./components/CvPanel";
 import CvUploader from "./components/CvUploader";
 import Example from "./components/Example";
 import JobBox from "./components/JobBox";
+import MatchPanel from "./components/MatchPanel";
 import PostingPanel from "./components/PostingPanel";
 import SavedAds from "./components/SavedAds";
-import { AD_NOT_READ, AD_TOO_LONG, adErrorFor, CV_TOO_BIG, cvErrorFor } from "./messages";
+import Switch from "./components/Switch";
+import { skillsLabel } from "./labels";
+import { AD_NOT_READ, AD_TOO_LONG, adErrorFor, CV_OUTDATED } from "./messages";
+import { useCv } from "./useCv";
+import { useMatch } from "./useMatch";
 import "./App.css";
 
-/** The page has two sides: the job ad and the CV. */
-type Side = "job" | "cv";
+/** What the page can show: on the left the match report or the job ad, on the right the CV. */
+type View = "report" | "job" | "cv";
+
+const REPORT = ["report", "Report"] as const;
+const JOB = ["job", "Job ad"] as const;
+const CV = ["cv", "Your CV"] as const;
 
 function App() {
   /** What is in the box. */
   const [text, setText] = useState("");
   /** The text that is being read right now. */
   const [readingText, setReadingText] = useState<string | null>(null);
-  /** The last ad that was read. A refused text doesn't replace it. */
-  const [ad, setAd] = useState<{ text: string; details: PostingDetails } | null>(null);
+  /** The last ad that was read or opened. A refused text doesn't replace it. */
+  const [ad, setAd] = useState<PostingDetails | null>(null);
   const [adError, setAdError] = useState<string | null>(null);
   /** True when the user wants to read another ad: the box takes the place of the last one. */
   const [isBoxOpen, setIsBoxOpen] = useState(false);
   const [postings, setPostings] = useState<PostingResponse[] | null>(null);
   const [hasListFailed, setHasListFailed] = useState(false);
-  /** Name of the CV that is being read, or that was read. */
-  const [cvFileName, setCvFileName] = useState<string | null>(null);
-  const [cv, setCv] = useState<CvUploadResponse | null>(null);
-  const [isUploadingCv, setIsUploadingCv] = useState(false);
-  const [cvError, setCvError] = useState<string | null>(null);
+
+  const { cv, readingName, error: cvError, upload } = useCv();
+  /** Home only names the CV of the last visit. Its text opens with the first ad, or when the user asks for it. */
+  const [isCvOpen, setIsCvOpen] = useState(false);
+  /** The line of the CV that was chosen in the report. A new object brings it on screen again. */
+  const [proof, setProof] = useState<{ quote: string } | null>(null);
+
+  // A CV that an earlier version read lacks skills: the report would call them missing.
+  const { match, error: matchError, retry } = useMatch(ad, cv && !cv.outdated ? cv : null);
 
   /** The ad on screen: the one that is being read, or else the last one. null when the box is there. */
-  const shownAd = readingText !== null ? { text: readingText, details: null } : isBoxOpen ? null : ad;
-  const isCvShown = cv !== null && !isUploadingCv;
-  // Home is where nothing has been read yet. As soon as there is a document, the page is for reading.
-  const isHome = !shownAd && !ad && !cv;
+  const shownAd =
+    readingText !== null ? { text: readingText, details: null } : ad && !isBoxOpen ? { text: ad.text, details: ad } : null;
+  // Home is where nothing is open yet. As soon as there is a document, the page is for reading.
+  const isHome = !shownAd && !ad && !(cv && isCvOpen);
+  const isCvShown = Boolean(cv && !isHome && !readingName);
 
-  // Small screens show one side at a time: the one the user chose, or else the one with something to read.
-  const [chosenSide, setChosenSide] = useState<Side | null>(null);
-  const side = chosenSide ?? (cv && !shownAd ? "cv" : "job");
+  /** The view that the user chose, or null for the one with the most to say. */
+  const [chosenView, setChosenView] = useState<View | null>(null);
+  const hasReport = Boolean(shownAd?.details && cv && !cv.outdated);
+  const bestView: View = hasReport ? "report" : isCvShown && !shownAd ? "cv" : "job";
+  /** Small screens show one view at a time. */
+  const view = chosenView === null || (chosenView === "report" && !hasReport) ? bestView : chosenView;
+  /** Wide screens always have the CV on the right, and one of these on the left. */
+  const leftView = view !== "cv" ? view : hasReport ? "report" : "job";
 
-  // Each side comes back where it was left, to compare the two.
-  const scrollOf = useRef({ job: 0, cv: 0 });
+  /** Each ad put on screen has its own number. The box is 0. */
+  const [adNumber, setAdNumber] = useState(0);
+  const leftPlace = `${shownAd ? adNumber : 0} ${leftView}`;
+  const place = view === "cv" ? "cv" : leftPlace;
+
+  // Each view comes back where it was left, to compare them. Something new starts at its top.
+  // On a small screen it is the page that scrolls, on a wide one the left side.
+  const leftRef = useRef<HTMLDivElement>(null);
+  const pageScroll = useRef<Record<string, number>>({});
+  const leftScroll = useRef<Record<string, number>>({});
   useLayoutEffect(() => {
-    window.scrollTo(0, scrollOf.current[side]);
-  }, [side]);
+    window.scrollTo(0, pageScroll.current[place] ?? 0);
+    if (leftRef.current) leftRef.current.scrollTop = leftScroll.current[leftPlace] ?? 0;
+  }, [place, leftPlace]);
+
+  function keepScroll() {
+    pageScroll.current[place] = window.scrollY;
+    leftScroll.current[leftPlace] = leftRef.current?.scrollTop ?? 0;
+  }
+
+  /** Counts the ads that the user asked for: a late answer doesn't replace a newer one. */
+  const lastRequest = useRef(0);
 
   useEffect(() => {
     void loadPostings();
@@ -73,15 +110,68 @@ function App() {
     void loadPostings();
   }
 
-  function handleSwitch(next: Side) {
-    scrollOf.current[side] = window.scrollY;
-    setChosenSide(next);
+  function show(next: View) {
+    keepScroll();
+    setChosenView(next);
   }
 
   function handleReadAnother() {
-    scrollOf.current.job = 0;
-    setChosenSide("job");
+    show("job");
     setIsBoxOpen(true);
+  }
+
+  function handleBackToLast() {
+    keepScroll();
+    setChosenView(null);
+    setIsBoxOpen(false);
+  }
+
+  function handleShowQuote(quote: string) {
+    setProof({ quote });
+    show("cv");
+  }
+
+  /** Makes room for another ad: nothing about the last one stays on screen. */
+  function startAd() {
+    setAdNumber((last) => last + 1);
+    setAdError(null);
+    setChosenView(null);
+    setProof(null);
+    setIsCvOpen(true);
+  }
+
+  function showAd(saved: PostingDetails) {
+    setAd(saved);
+    setReadingText(null);
+    setIsBoxOpen(false);
+  }
+
+  /** Gives true when the ad was read. If not, its text is in the box, to try again. */
+  async function read(adText: string): Promise<boolean> {
+    const request = ++lastRequest.current;
+    // The text becomes a document at once. The marks and the notes come when it has been read.
+    startAd();
+    setReadingText(adText);
+
+    let saved: PostingDetails | null = null;
+    let error = AD_NOT_READ;
+    try {
+      saved = await createPosting({ source: "PASTE", text: adText });
+      void loadPostings();
+    } catch (failure) {
+      error = adErrorFor(failure);
+    }
+    if (request !== lastRequest.current) return false;
+
+    if (saved?.posting) {
+      showAd(saved);
+      return true;
+    }
+    setText(adText);
+    setAdError(error);
+    setReadingText(null);
+    setIsBoxOpen(true);
+    return false;
   }
 
   async function handleRead() {
@@ -92,54 +182,50 @@ function App() {
       setAdError(AD_TOO_LONG);
       return;
     }
+    if (await read(trimmed)) setText("");
+  }
 
-    // The text becomes a document at once. The marks and the notes come when it has been read.
-    setReadingText(trimmed);
-    setAdError(null);
-    window.scrollTo(0, 0);
-    try {
-      const details = await createPosting({ source: "PASTE", text: trimmed });
-      if (details.posting) {
-        setAd({ text: trimmed, details });
-        setText("");
-        setIsBoxOpen(false);
-      } else {
-        // Saved, but not read: the box comes back with the text, and one click tries again.
-        setAdError(AD_NOT_READ);
-      }
-      void loadPostings();
-    } catch (error) {
-      setAdError(adErrorFor(error));
-    } finally {
-      setReadingText(null);
+  async function handleOpen(id: string) {
+    const request = ++lastRequest.current;
+    const saved = await getPosting(id);
+    if (request !== lastRequest.current) return;
+
+    if (saved.posting) {
+      startAd();
+      showAd(saved);
+    } else {
+      // The model could not read it when it was saved.
+      await read(saved.text);
     }
+  }
+
+  async function handleDelete(id: string) {
+    await deletePosting(id);
+    setPostings((saved) => saved?.filter((posting) => posting.id !== id) ?? null);
+    setAd((last) => (last?.id === id ? null : last));
+    // The box takes its place. The list is on this side too, so stay here.
+    if (ad?.id === id) setChosenView("job");
   }
 
   async function handleCvSelected(file: File) {
-    setCvError(null);
-
-    if (file.size > MAX_CV_SIZE_BYTES) {
-      // The file on screen is always the last one chosen: never the old CV beside an error about the new one.
-      setCv(null);
-      setCvFileName(null);
-      setCvError(CV_TOO_BIG);
-      return;
-    }
-
-    setCvFileName(file.name);
-    setIsUploadingCv(true);
-    try {
-      setCv(await uploadCv(file));
-    } catch (error) {
-      setCv(null);
-      setCvFileName(null);
-      setCvError(cvErrorFor(error));
-    } finally {
-      setIsUploadingCv(false);
+    setProof(null);
+    if (await upload(file)) {
+      setIsCvOpen(true);
+      // On a small screen, someone who waits beside the CV goes on to the report.
+      setChosenView((last) => (last === "cv" ? null : last));
     }
   }
 
-  const savedAds = <SavedAds postings={postings} hasFailed={hasListFailed} onRetry={handleRetryList} />;
+  const savedAds = (
+    <SavedAds
+      postings={postings}
+      hasFailed={hasListFailed}
+      onRetry={handleRetryList}
+      openId={shownAd?.details?.id ?? null}
+      onOpen={handleOpen}
+      onDelete={handleDelete}
+    />
+  );
 
   return (
     <div className={isHome ? "app is-home" : "app is-reading"}>
@@ -155,7 +241,7 @@ function App() {
         </p>
         {shownAd?.details && (
           <>
-            <a href="#saved" onClick={() => setChosenSide("job")}>
+            <a href="#saved" onClick={() => view === "cv" && show(leftView)}>
               Saved job ads
             </a>
             <button type="button" className="btn" onClick={handleReadAnother}>
@@ -166,36 +252,51 @@ function App() {
       </header>
 
       {!isHome && (
-        <nav className="switch" aria-label="Show">
-          <button type="button" aria-pressed={side === "job"} onClick={() => handleSwitch("job")}>
-            Job ad
-          </button>
-          <button type="button" aria-pressed={side === "cv"} onClick={() => handleSwitch("cv")}>
-            Your CV
-          </button>
-        </nav>
+        <Switch label="Show" views={hasReport ? [REPORT, JOB, CV] : [JOB, CV]} shown={view} onShow={show} />
       )}
 
-      <main className={`sides is-on-${side}`}>
+      <main className={`sides is-on-${view === "cv" ? "cv" : "job"}`}>
         <h1 className={isHome ? "headline" : "visually-hidden"}>See exactly where you stand.</h1>
 
-        {/* The key gives a new element for new content, so that it starts at its top. */}
-        <div key={shownAd ? "document" : "box"} className={`side side-job${shownAd ? " has-margin" : ""}`}>
-          {!shownAd && ad && (
-            <button type="button" className="link" onClick={() => setIsBoxOpen(false)}>
-              Back to {ad.details.title ?? "the last ad"}
-            </button>
-          )}
+        <div ref={leftRef} className={`side side-job${shownAd ? " has-margin" : ""}`}>
           {shownAd ? (
-            <PostingPanel text={shownAd.text} details={shownAd.details} />
-          ) : (
-            <JobBox
-              text={text}
-              onChange={setText}
-              onRead={handleRead}
-              error={adError}
-              autoFocus={isBoxOpen || adError !== null}
+            <PostingPanel
+              key={adNumber}
+              text={shownAd.text}
+              details={shownAd.details}
+              choice={
+                hasReport && (
+                  <Switch label="This ad" className="is-beside-cv" views={[REPORT, JOB]} shown={leftView} onShow={show} />
+                )
+              }
+              report={
+                leftView === "report" && (
+                  <MatchPanel
+                    match={match}
+                    error={matchError}
+                    onRetry={retry}
+                    isReadingCv={readingName !== null}
+                    language={shownAd.details?.posting?.language ?? null}
+                    onShowQuote={handleShowQuote}
+                  />
+                )
+              }
             />
+          ) : (
+            <>
+              {ad && (
+                <button type="button" className="link" onClick={handleBackToLast}>
+                  Back to {ad.title ?? "the last ad"}
+                </button>
+              )}
+              <JobBox
+                text={text}
+                onChange={setText}
+                onRead={handleRead}
+                error={adError}
+                autoFocus={isBoxOpen || adError !== null}
+              />
+            </>
           )}
           {!isHome && postings?.length !== 0 && savedAds}
         </div>
@@ -203,12 +304,16 @@ function App() {
         <div className={`side side-cv${isCvShown ? " has-margin" : ""}`}>
           <CvUploader
             onFileSelected={handleCvSelected}
-            isUploading={isUploadingCv}
-            fileName={cvFileName}
+            isUploading={readingName !== null}
+            fileName={readingName ?? cv?.fileName ?? null}
+            about={cv?.outdated ? CV_OUTDATED : cv && isHome ? skillsLabel(cv.profile) : undefined}
+            isOutdated={cv?.outdated}
+            isLoading={cv === undefined}
             error={cvError}
-            isNextStep={shownAd !== null && cv === null}
+            isNextStep={shownAd !== null && (cv === null || cv?.outdated === true)}
+            onOpen={cv && isHome ? () => setIsCvOpen(true) : undefined}
           >
-            {isCvShown && <CvPanel key={cv.id} rawText={cv.rawText} profile={cv.profile} />}
+            {cv && isCvShown && <CvPanel key={cv.id} rawText={cv.rawText} profile={cv.profile} proof={proof} />}
             {isHome && (postings?.length === 0 || hasListFailed) && <Example />}
             {isHome && savedAds}
           </CvUploader>

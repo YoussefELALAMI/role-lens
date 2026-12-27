@@ -210,6 +210,16 @@ class PostingGroundingTest {
     }
 
     @Test
+    void filesASpokenLanguageUnderLanguagesWhateverTheModelSays() {
+        ExtractedPosting posting = PostingGrounding.ground(reading(
+                label(TECHNOLOGY, "fluent in English", REQUIRED),
+                label(TECHNOLOGY, "Java", REQUIRED)), "You are fluent in English and you know Java.").posting();
+
+        assertThat(posting.mustHaves()).extracting(Requirement::type).containsExactly(LANGUAGE, TECHNOLOGY);
+        assertThat(posting.languagesRequired()).containsExactly("English");
+    }
+
+    @Test
     void dropsATitleACompanyOrAPlaceTheAdDoesNotGive() {
         PostingReading invented = new PostingReading(DocumentType.JOB_AD, null, "Tech Lead", "Globex", "Paris",
                 null, List.of(), null);

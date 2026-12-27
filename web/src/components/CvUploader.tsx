@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
+import type { CvError } from "../useCv";
 
 interface CvUploaderProps {
   onFileSelected: (file: File) => void;
   isUploading: boolean;
   /** Name of the CV that is being read, or that was read. */
   fileName: string | null;
-  /** Why the last file was refused, and what to do about it. */
-  error: string | null;
+  /** What to know about this CV. */
+  about?: string;
+  /** True when this CV has to be uploaded again to be read well. */
+  isOutdated?: boolean;
+  /** True until it is known whether there is a CV from an earlier visit. */
+  isLoading?: boolean;
+  /** Why the last file was refused. The CV that was there before stays. */
+  error: CvError | null;
   /** True when a CV is the next thing to give: its button is then the main one. */
   isNextStep: boolean;
+  /** Shows what was read from the CV. Left out when it is on screen already. */
+  onOpen?: () => void;
   /** What is under the CV on its side of the page. A new PDF can be dropped anywhere on it. */
   children?: ReactNode;
 }
@@ -17,8 +26,12 @@ export default function CvUploader({
   onFileSelected,
   isUploading,
   fileName,
+  about,
+  isOutdated = false,
+  isLoading = false,
   error,
   isNextStep,
+  onOpen,
   children,
 }: CvUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,24 +97,43 @@ export default function CvUploader({
           <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
             {fileName ? <path d="M11.5 2.5h-6v15h9v-12zv3h3" /> : <path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M3.5 13v3.5h13V13" />}
           </svg>
-          {isDragging ? (
-            <p>{fileName ? "Drop it to replace this CV." : "Drop it to read it."}</p>
-          ) : error ? (
-            <p key="error" className="error" role="alert">
-              {error}
-            </p>
-          ) : (
-            <div role="status">
-              {fileName ? (
-                <p className="file-name">{fileName}</p>
-              ) : (
-                <>
-                  <p>Drop a PDF here, up to 5 MB.</p>
-                  <p className="promise">You'll see the skills it shows, each beside its line, and the text an ATS gets.</p>
-                </>
-              )}
-              {isUploading && <p>Reading its text, then its skills. This usually takes a few seconds.</p>}
-            </div>
+          <div>
+            {isDragging ? (
+              <p>{fileName ? "Drop it to replace this CV." : "Drop it to read it."}</p>
+            ) : (
+              <>
+                <div role="status">
+                  {fileName ? (
+                    <p className="file-name">{fileName}</p>
+                  ) : isLoading ? (
+                    <p className="is-late">Looking for the CV you uploaded last…</p>
+                  ) : (
+                    !error && (
+                      <>
+                        <p>Drop a PDF here, up to 5 MB.</p>
+                        <p className="promise">You'll see the skills it shows, the text an ATS gets, and how it matches each job ad.</p>
+                      </>
+                    )
+                  )}
+                  {isUploading ? (
+                    <p>Reading its text, then its skills. This usually takes a few seconds.</p>
+                  ) : (
+                    fileName && about && <p>{about}</p>
+                  )}
+                </div>
+                {error && (
+                  <p className="error" role="alert">
+                    {error.fileName && <b className="file-name">{error.fileName} </b>}
+                    {error.text}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          {onOpen && !isUploading && (
+            <button type="button" className="btn" onClick={onOpen}>
+              See it
+            </button>
           )}
           <input ref={inputRef} type="file" accept="application/pdf,.pdf" onChange={handleChange} hidden />
           <button
@@ -110,7 +142,7 @@ export default function CvUploader({
             onClick={() => inputRef.current?.click()}
             disabled={isUploading}
           >
-            {isUploading ? "Reading your CV…" : fileName ? "Replace CV" : "Upload CV"}
+            {isUploading ? "Reading your CV…" : isOutdated ? "Upload it again" : fileName ? "Replace CV" : "Upload CV"}
           </button>
         </div>
       </section>

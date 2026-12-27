@@ -1,7 +1,6 @@
 package com.rolelens.api.job.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -9,15 +8,16 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
+/** What a CV says, as stored in cv_profile.profile. The code found each of its skills in the CV. */
 public record CvProfile(
-        @NotNull @Size(max = 50) List<@NotNull @Valid Experience> experience,
-        @NotNull @Size(max = 20) List<@NotNull @Valid Education> education,
-        @NotNull @Size(max = 100) List<@NotNull @Valid Skill> skills,
-        @NotNull @Size(max = 20) List<@NotNull @Valid Language> languages
+        List<Experience> experience,
+        List<Education> education,
+        List<Skill> skills,
+        List<Language> languages
 ) {
 
     /**
-     * Stored in cv_profile.schema_version; bump when the shape of this record changes.
+     * Stored in cv_profile.schema_version; bump when a stored profile can't be read as this record any more.
      * 2: dates are CvDate ("YYYY" or "YYYY-MM") instead of YearMonth.
      */
     public static final String SCHEMA_VERSION = "2";
@@ -33,8 +33,7 @@ public record CvProfile(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 200) String employer,
             @NotNull CvDate startDate,
-            CvDate endDate,
-            @Size(max = 2000) String description
+            CvDate endDate
     ) {
 
         @JsonIgnore
@@ -64,11 +63,8 @@ public record CvProfile(
         }
     }
 
-    /** A skill and the CV line that shows it. No quote, no skill: the grounding check drops it. */
-    public record Skill(
-            @NotBlank @Size(max = 100) String name,
-            @NotBlank @Size(max = 400) String quote
-    ) {
+    /** A skill as the CV writes it, and the line of the CV that shows it best. */
+    public record Skill(String name, String quote) {
     }
 
     public record Language(

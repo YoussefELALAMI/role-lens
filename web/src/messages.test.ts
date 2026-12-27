@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api/httpClient";
-import { adErrorFor, cvErrorFor } from "./messages";
+import { adErrorFor, cvErrorFor, matchErrorFor, openErrorFor } from "./messages";
 
 const BROKEN = [new ApiError(500, "An unexpected error occurred"), new ApiError(502, "Bad Gateway"), new TypeError("Failed to fetch")];
 
@@ -37,5 +37,21 @@ describe("adErrorFor", () => {
 
   it.each(BROKEN)("hides a technical failure behind a plain sentence (%s)", (failure) => {
     expect(adErrorFor(failure)).toBe("The job ad could not be read. Your text is still here: try again in a moment.");
+  });
+});
+
+describe("matchErrorFor and openErrorFor", () => {
+  it("show the API's refusals as they are, because they already say what to do", () => {
+    const refusal = "This job ad isn't saved here. Paste it again.";
+
+    expect(matchErrorFor(new ApiError(404, refusal))).toBe(refusal);
+    expect(openErrorFor(new ApiError(404, refusal))).toBe(refusal);
+  });
+
+  it.each(BROKEN)("hide a technical failure behind a plain sentence (%s)", (failure) => {
+    expect(matchErrorFor(failure)).toBe(
+      "The ad could not be compared with your CV this time. Try again in a moment.",
+    );
+    expect(openErrorFor(failure)).toBe("This ad could not be opened. Try again in a moment.");
   });
 });

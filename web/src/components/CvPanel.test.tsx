@@ -11,9 +11,9 @@ const SKILLS: Skills = [
   { name: "Kafka", quote: "Kafka producers and consumers" },
 ];
 
-function show(rawText: string, skills: Skills | null) {
+function show(rawText: string, skills: Skills | null, proof?: { quote: string }) {
   const profile = skills && { experience: [], education: [], skills, languages: [] };
-  return render(<CvPanel rawText={rawText} profile={profile} />);
+  return render(<CvPanel rawText={rawText} profile={profile} proof={proof} />);
 }
 
 function notes(): (string | null)[] {
@@ -44,11 +44,18 @@ describe("CvPanel", () => {
     expect(notes()).toEqual([]);
   });
 
-  it("says so when no skill is backed by the CV", () => {
+  it("says so when the CV shows no skill", () => {
     show("Jane Doe", []);
 
-    expect(screen.getByRole("status")).toHaveTextContent("No skill with a line of your CV to back it.");
+    expect(screen.getByRole("status")).toHaveTextContent("No skill found.");
     expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+  });
+
+  it("picks out the line that the report asks for", () => {
+    const { container } = show(CV, SKILLS, { quote: "Kafka producers and consumers" });
+
+    const chosen = [...container.querySelectorAll(".is-chosen .line")].map((line) => line.textContent);
+    expect(chosen).toEqual(["Kafka producers and consumers"]);
   });
 
   it.each([

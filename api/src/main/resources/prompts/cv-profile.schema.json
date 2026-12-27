@@ -8,13 +8,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["title", "employer", "startDate", "endDate", "description"],
+        "required": ["title", "employer", "startDate", "endDate"],
         "properties": {
           "title": {"type": "string"},
           "employer": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "startDate": {"type": "string", "description": "YYYY-MM, or YYYY when the CV gives only the year"},
-          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY; null if the CV says the role is current"},
-          "description": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+          "startDate": {"type": "string", "description": "YYYY-MM, or YYYY when the CV gives only the year", "pattern": "^[0-9]{4}(-[0-9]{2})?$"},
+          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY; null if the CV says the role is current", "pattern": "^[0-9]{4}(-[0-9]{2})?$"}
         }
       }
     },
@@ -28,21 +27,20 @@
           "degree": {"type": "string"},
           "institution": {"anyOf": [{"type": "string"}, {"type": "null"}]},
           "fieldOfStudy": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "startDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY"},
-          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY"}
+          "startDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY", "pattern": "^[0-9]{4}(-[0-9]{2})?$"},
+          "endDate": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "YYYY-MM or YYYY", "pattern": "^[0-9]{4}(-[0-9]{2})?$"}
         }
       }
     },
     "skills": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "quote"],
-        "properties": {
-          "name": {"type": "string"},
-          "quote": {"type": "string", "description": "The phrase or line of the CV in which the skill appears, copied character for character; prefer an experience or project line that shows the skill in use; never the skill name alone"}
-        }
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobs", "projects", "education", "skillsSection"],
+      "properties": {
+        "jobs": {"type": "array", "items": {"type": "string"}},
+        "projects": {"type": "array", "items": {"type": "string"}},
+        "education": {"type": "array", "items": {"type": "string"}},
+        "skillsSection": {"type": "array", "items": {"type": "string"}}
       }
     },
     "languages": {

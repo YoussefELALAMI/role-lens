@@ -18,11 +18,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.lang.reflect.RecordComponent;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.List;
 
+import static com.rolelens.api.support.SchemaAssertions.assertSameFields;
+import static com.rolelens.api.support.SchemaAssertions.assertSameValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.allOf;
@@ -125,7 +125,7 @@ class MistralPostingExtractorTest {
 
     @Test
     void theSchemaMatchesTheRecords() {
-        JsonNode schema = ModelPrompt.load("TEST", "ad", "posting", mapper).schema();
+        JsonNode schema = ModelPrompt.load("TEST", List.of("ad"), "posting", mapper).schema();
         JsonNode requirement = schema.path("properties").path("requirements").path("items");
 
         assertSameFields(schema, PostingReading.class);
@@ -135,20 +135,5 @@ class MistralPostingExtractorTest {
                 RemotePolicy.values());
         assertSameValues(requirement.path("properties").path("type").path("enum"), RequirementType.values());
         assertSameValues(requirement.path("properties").path("importance").path("enum"), Importance.values());
-    }
-
-    private void assertSameFields(JsonNode objectSchema, Class<? extends Record> type) {
-        List<String> fields = Arrays.stream(type.getRecordComponents()).map(RecordComponent::getName).toList();
-        assertThat(objectSchema.path("properties").propertyNames()).containsExactlyInAnyOrderElementsOf(fields);
-        assertThat(strings(objectSchema.path("required"))).containsExactlyInAnyOrderElementsOf(fields);
-    }
-
-    private void assertSameValues(JsonNode schemaValues, Enum<?>[] constants) {
-        List<String> values = Arrays.stream(constants).map(c -> mapper.valueToTree(c).asString()).toList();
-        assertThat(strings(schemaValues)).containsExactlyInAnyOrderElementsOf(values);
-    }
-
-    private static List<String> strings(JsonNode array) {
-        return array.valueStream().map(JsonNode::asString).toList();
     }
 }

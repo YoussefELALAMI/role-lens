@@ -62,8 +62,11 @@ public class Cv {
         }
     }
 
-    public void touchUploadedAt() {
-        uploadedAt = OffsetDateTime.now();
+    /** The same PDF again. Its text is replaced too: RoleLens may read a PDF better than the last time. */
+    public void uploadAgain(String fileName, String rawText) {
+        this.fileName = fileName;
+        this.rawText = rawText;
+        this.uploadedAt = OffsetDateTime.now();
     }
 
     public void updateFindings(JsonNode findings) {

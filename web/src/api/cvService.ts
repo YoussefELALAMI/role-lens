@@ -1,6 +1,6 @@
 /**
- * Mirrors com.rolelens.api.job.dto.CvUploadResponse on the backend.
- * Endpoint: job/controller/CvController.java (/api/cv)
+ * Mirrors com.rolelens.api.job.dto.CvDetails on the backend.
+ * Endpoints: job/controller/CvController.java (/api/cv)
  */
 import { httpClient } from "./httpClient";
 
@@ -14,7 +14,6 @@ export interface CvProfile {
     employer: string | null;
     startDate: string;
     endDate: string | null;
-    description: string | null;
   }[];
   education: {
     degree: string;
@@ -23,23 +22,31 @@ export interface CvProfile {
     startDate: string | null;
     endDate: string | null;
   }[];
-  /** Only skills whose quote was found in the CV text: the backend drops the others. */
+  /** Each skill as the CV writes it, and the line that shows it best. The backend found them all in the CV. */
   skills: { name: string; quote: string }[];
   languages: { name: string; proficiency: string | null }[];
 }
 
-export interface CvUploadResponse {
+export interface CvDetails {
   id: string;
-  /** The text extracted from the PDF, always present on a successful upload. */
+  fileName: string;
+  /** The text extracted from the PDF. */
   rawText: string;
   /** The model-derived fields are null when the analysis did not produce a result. */
   atsView: unknown;
   atsFindings: unknown;
   profile: CvProfile | null;
+  /** True when an earlier version of RoleLens read it. The PDF isn't kept: it has to be uploaded again. */
+  outdated: boolean;
 }
 
-export function uploadCv(file: File): Promise<CvUploadResponse> {
+export function uploadCv(file: File): Promise<CvDetails> {
   const formData = new FormData();
   formData.append("file", file);
-  return httpClient.postForm<CvUploadResponse>("/cv", formData);
+  return httpClient.postForm<CvDetails>("/cv", formData);
+}
+
+/** The last CV uploaded, or undefined when there is none yet. */
+export function getCurrentCv(): Promise<CvDetails | undefined> {
+  return httpClient.get<CvDetails | undefined>("/cv/current");
 }

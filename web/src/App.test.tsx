@@ -2,10 +2,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { MAX_CV_SIZE_BYTES, uploadCv, type CvUploadResponse } from "./api/cvService";
+import { getCurrentCv, MAX_CV_SIZE_BYTES, uploadCv, type CvDetails } from "./api/cvService";
 import { ApiError } from "./api/httpClient";
+import { matchPosting, type MatchDetails } from "./api/matches";
 import {
   createPosting,
+  deletePosting,
+  getPosting,
   listPostings,
   MAX_AD_LENGTH,
   type PostingDetails,
@@ -17,16 +20,24 @@ import {
 vi.mock("./api/cvService", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api/cvService")>()),
   uploadCv: vi.fn(),
+  getCurrentCv: vi.fn(),
 }));
 vi.mock("./api/postings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api/postings")>()),
   listPostings: vi.fn(),
   createPosting: vi.fn(),
+  getPosting: vi.fn(),
+  deletePosting: vi.fn(),
 }));
+vi.mock("./api/matches", () => ({ matchPosting: vi.fn() }));
 
 const uploadCvMock = vi.mocked(uploadCv);
+const getCurrentCvMock = vi.mocked(getCurrentCv);
 const listPostingsMock = vi.mocked(listPostings);
 const createPostingMock = vi.mocked(createPosting);
+const getPostingMock = vi.mocked(getPosting);
+const deletePostingMock = vi.mocked(deletePosting);
+const matchPostingMock = vi.mocked(matchPosting);
 
 const AD = "Backend Engineer at Acme\nYou know Kafka";
 
@@ -44,6 +55,7 @@ function posting(overrides: Partial<PostingResponse> = {}): PostingResponse {
 function savedAd(overrides: Partial<PostingDetails> = {}): PostingDetails {
   return {
     ...posting({ company: "Acme" }),
+    text: AD,
     posting: {
       title: "Backend Engineer",
       company: "Acme",
@@ -79,18 +91,66 @@ function savedList() {
   return within(screen.getByRole("region", { name: /^Saved job ads/ }));
 }
 
-function cvResponse(rawText: string): CvUploadResponse {
-  return { id: "cv-1", rawText, atsView: null, atsFindings: [], profile: null };
+function cvResponse(rawText: string, overrides: Partial<CvDetails> = {}): CvDetails {
+  return {
+    id: "cv-1",
+    fileName: "jane-cv.pdf",
+    rawText,
+    atsView: null,
+    atsFindings: [],
+    profile: null,
+    outdated: false,
+    ...overrides,
+  };
+}
+
+/** The comparison of savedAd() with cvResponse(). */
+function matchReport(fitScore = 72, overrides: Partial<MatchDetails> = {}): MatchDetails {
+  return {
+    id: "report-1",
+    postingId: "1",
+    cvId: "cv-1",
+    createdAt: "2026-11-05T10:00:05Z",
+    match: {
+      requirements: [
+        {
+          id: "R1",
+          type: "technology",
+          text: "Kafka",
+          status: "covered",
+          weight: 1.5,
+          cvQuote: "Kafka consumers",
+          reason: "The CV names it.",
+        },
+      ],
+      knockouts: [],
+      fitScore,
+    },
+    ...overrides,
+  };
+}
+
+/** The buttons that choose what is on screen. A small screen has them all in one place. */
+function views() {
+  return within(screen.getByRole("navigation", { name: "Show" }));
+}
+
+/** The view on a small screen, where only one shows at a time. */
+function viewOnScreen(): string | null | undefined {
+  return views()
+    .getAllByRole("button")
+    .find((button) => button.getAttribute("aria-pressed") === "true")?.textContent;
 }
 
 function pdfFile(name = "jane-cv.pdf"): File {
   return new File(["%PDF-1.4"], name, { type: "application/pdf" });
 }
 
-/** Renders the app and waits for the first load of saved ads to finish. */
+/** Renders the app and waits for the first loads: the saved ads and the last CV. */
 async function renderApp() {
   const view = render(<App />);
   await waitFor(() => expect(listPostingsMock).toHaveBeenCalled());
+  await waitFor(() => expect(getCurrentCvMock).toHaveBeenCalled());
   const fileInput = view.container.querySelector<HTMLInputElement>('input[type="file"]')!;
   return { ...view, fileInput };
 }
@@ -108,6 +168,8 @@ function deferred<T>() {
 beforeEach(() => {
   vi.resetAllMocks();
   listPostingsMock.mockResolvedValue([]);
+  getCurrentCvMock.mockResolvedValue(undefined);
+  matchPostingMock.mockResolvedValue(matchReport());
 });
 
 describe("the page", () => {
@@ -131,7 +193,8 @@ describe("the page", () => {
     const onHome = names();
     await userEvent.upload(fileInput, pdfFile());
     await pasteAndRead(AD);
-    await adTitle();
+    await screen.findByText("72");
+    await userEvent.click(savedList().getByRole("button", { name: "Delete Backend Engineer" }));
 
     expect([...onHome, ...names()].filter((name) => /(^|[-_])ads?([-_]|$)/i.test(name))).toEqual([]);
   });
@@ -215,7 +278,7 @@ describe("saved job ads", () => {
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("Platform Engineer")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Saved job ads 2" })).toBeInTheDocument();
-    expect(savedList().getAllByRole("listitem")).toHaveLength(2);
+    expect(savedList().getAllByRole("button", { name: /^Delete/ })).toHaveLength(2);
   });
 
   it("shows the date each ad was saved, with the month in letters", async () => {
@@ -318,7 +381,7 @@ describe("uploading a CV", () => {
   });
 
   it("shows what it is doing while the CV is being read", async () => {
-    const pending = deferred<CvUploadResponse>();
+    const pending = deferred<CvDetails>();
     uploadCvMock.mockReturnValue(pending.promise);
     const { fileInput } = await renderApp();
 
@@ -364,8 +427,8 @@ describe("uploading a CV", () => {
     expect(uploadCvMock).toHaveBeenCalledWith(exactly);
   });
 
-  it("removes the previous CV when the next upload fails, so a stale result is never shown", async () => {
-    uploadCvMock.mockResolvedValueOnce(cvResponse("First CV text"));
+  it("keeps the last CV when the next file is refused, and says which file that is", async () => {
+    uploadCvMock.mockResolvedValueOnce(cvResponse("First CV text", { fileName: "first.pdf" }));
     const { fileInput } = await renderApp();
     await userEvent.upload(fileInput, pdfFile("first.pdf"));
     expect(await screen.findByText("First CV text")).toBeInTheDocument();
@@ -373,9 +436,10 @@ describe("uploading a CV", () => {
     uploadCvMock.mockRejectedValueOnce(new ApiError(400, "Invalid PDF file"));
     await userEvent.upload(fileInput, pdfFile("second.pdf"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("could not be opened as a PDF");
-    expect(screen.queryByText("First CV text")).not.toBeInTheDocument();
-    expect(screen.queryByText("first.pdf")).not.toBeInTheDocument();
+    // The API still has the first one, and compares the ads with it.
+    expect(await screen.findByRole("alert")).toHaveTextContent("second.pdf This file could not be opened as a PDF.");
+    expect(screen.getByText("first.pdf")).toBeInTheDocument();
+    expect(screen.getByText("First CV text")).toBeInTheDocument();
   });
 
   it("replaces the CV and clears the old error after a successful upload", async () => {
@@ -447,7 +511,7 @@ describe("reading a job ad", () => {
   });
 
   it("takes the keyboard to the result, but leaves alone someone who is typing elsewhere", async () => {
-    const pending = deferred<CvUploadResponse>();
+    const pending = deferred<CvDetails>();
     uploadCvMock.mockReturnValue(pending.promise);
     createPostingMock.mockResolvedValue(savedAd());
     const { fileInput } = await renderApp();
@@ -523,7 +587,7 @@ describe("reading another ad", () => {
   it("shows the new ad in place of the last one", async () => {
     await renderApp();
     await readFirstAd();
-    const next = savedAd({ title: "Data Engineer" });
+    const next = savedAd({ title: "Data Engineer", text: "Data Engineer" });
     createPostingMock.mockResolvedValueOnce(next);
 
     await userEvent.click(screen.getByRole("button", { name: "Read another ad" }));
@@ -551,13 +615,296 @@ describe("reading another ad", () => {
   });
 });
 
-describe("small screens, where one side shows at a time", () => {
-  /** The side on screen, from the two buttons that switch between them. */
-  function sideOnScreen(): string | null | undefined {
-    const buttons = within(screen.getByRole("navigation", { name: "Show" })).getAllByRole("button");
-    return buttons.find((button) => button.getAttribute("aria-pressed") === "true")?.textContent;
+describe("the CV of the last visit", () => {
+  const LAST_CV = cvResponse("Jane Doe\nKafka consumers", {
+    profile: {
+      experience: [],
+      education: [],
+      skills: [{ name: "Kafka", quote: "Kafka consumers" }],
+      languages: [],
+    },
+  });
+
+  it("is named on the home page, and opens when it is asked for", async () => {
+    getCurrentCvMock.mockResolvedValue(LAST_CV);
+    await renderApp();
+
+    expect(await screen.findByText("jane-cv.pdf")).toBeInTheDocument();
+    expect(screen.getByText("1 skill found")).toBeInTheDocument();
+    expect(screen.queryByText("Jane Doe")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "See it" }));
+
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(uploadCvMock).not.toHaveBeenCalled();
+  });
+
+  it("is compared with the next ad, without another upload", async () => {
+    getCurrentCvMock.mockResolvedValue(LAST_CV);
+    createPostingMock.mockResolvedValue(savedAd());
+    await renderApp();
+
+    await pasteAndRead(AD);
+
+    expect(await screen.findByText("72")).toBeInTheDocument();
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(uploadCvMock).not.toHaveBeenCalled();
+  });
+
+  it("has to be uploaded again when an earlier version read it: a report would call skills missing", async () => {
+    getCurrentCvMock.mockResolvedValue({ ...LAST_CV, outdated: true });
+    createPostingMock.mockResolvedValue(savedAd());
+    const { container } = await renderApp();
+    expect(await screen.findByText(/An earlier version of RoleLens read this CV/)).toBeInTheDocument();
+
+    await pasteAndRead(AD);
+    await adTitle();
+
+    expect(matchPostingMock).not.toHaveBeenCalled();
+    expect(views().queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+    expect(container.querySelector(".btn-main")).toHaveTextContent("Upload it again");
+  });
+
+  it("says that it could not be loaded, until there is another one", async () => {
+    getCurrentCvMock.mockRejectedValue(new Error("network down"));
+    uploadCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    const { fileInput } = await renderApp();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The CV you uploaded last could not be loaded.");
+
+    await userEvent.upload(fileInput, pdfFile());
+
+    expect(await screen.findByText("Jane Doe")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("never replaces a CV that was uploaded while it was loading", async () => {
+    const pending = deferred<CvDetails | undefined>();
+    getCurrentCvMock.mockReturnValue(pending.promise);
+    uploadCvMock.mockResolvedValue(cvResponse("The new CV", { id: "cv-2", fileName: "new.pdf" }));
+    const { fileInput } = await renderApp();
+    await userEvent.upload(fileInput, pdfFile("new.pdf"));
+    await screen.findByText("The new CV");
+
+    pending.resolve(LAST_CV);
+
+    await expect(screen.findByText("Jane Doe", {}, { timeout: 50 })).rejects.toThrow();
+    expect(screen.getByText("new.pdf")).toBeInTheDocument();
+  });
+});
+
+describe("the match report", () => {
+  /** An ad and a CV, read one after the other. */
+  async function readBoth(cv = cvResponse("Jane Doe\nKafka consumers")) {
+    createPostingMock.mockResolvedValue(savedAd());
+    uploadCvMock.mockResolvedValue(cv);
+    const { container, fileInput } = await renderApp();
+    await pasteAndRead(AD);
+    await adTitle();
+    await userEvent.upload(fileInput, pdfFile());
+    return { container, fileInput };
   }
 
+  it("comes by itself as soon as there is an ad and a CV", async () => {
+    await readBoth();
+
+    expect(await screen.findByText("72")).toBeVisible();
+    expect(matchPostingMock).toHaveBeenCalledExactlyOnceWith("1");
+    expect(screen.getByText("Backend Engineer at Acme")).not.toBeVisible();
+  });
+
+  it("leaves its place to the job ad, and takes it back", async () => {
+    await readBoth();
+    await screen.findByText("72");
+    const thisAd = within(screen.getByRole("navigation", { name: "This ad" }));
+
+    await userEvent.click(thisAd.getByRole("button", { name: "Job ad" }));
+    expect(screen.getByText("Backend Engineer at Acme")).toBeVisible();
+    expect(screen.queryByText("72")).not.toBeInTheDocument();
+
+    await userEvent.click(thisAd.getByRole("button", { name: "Report" }));
+    expect(screen.getByText("72")).toBeVisible();
+    // The answer is still there: nothing is compared twice.
+    expect(matchPostingMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows in the CV the line that proves a requirement", async () => {
+    const { container } = await readBoth();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Show in your CV: Kafka consumers" }));
+
+    const chosen = [...container.querySelectorAll(".is-chosen .line")].map((line) => line.textContent);
+    expect(chosen).toEqual(["Kafka consumers"]);
+    expect(viewOnScreen()).toBe("Your CV");
+  });
+
+  it("is made again for another CV", async () => {
+    const { fileInput } = await readBoth();
+    await screen.findByText("72");
+    uploadCvMock.mockResolvedValue(cvResponse("The new CV", { id: "cv-2" }));
+    matchPostingMock.mockResolvedValue(matchReport(35, { cvId: "cv-2" }));
+
+    await userEvent.upload(fileInput, pdfFile());
+
+    expect(await screen.findByText("35")).toBeInTheDocument();
+    expect(screen.queryByText("72")).not.toBeInTheDocument();
+  });
+
+  it("says why it isn't there, and can try again", async () => {
+    matchPostingMock.mockRejectedValueOnce(new ApiError(503, "Service Unavailable"));
+    await readBoth();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The ad could not be compared with your CV this time.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("72")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("is never the report of a CV that is not on screen", async () => {
+    matchPostingMock.mockResolvedValue(matchReport(72, { cvId: "cv-from-another-window" }));
+    await readBoth();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your CV was replaced in another window.");
+    expect(screen.queryByText("72")).not.toBeInTheDocument();
+  });
+
+  it("is never the late report of the last ad", async () => {
+    const late = deferred<MatchDetails>();
+    matchPostingMock.mockReturnValueOnce(late.promise);
+    listPostingsMock.mockResolvedValue([posting({ id: "2", title: "Data Engineer" })]);
+    getPostingMock.mockResolvedValue(savedAd({ id: "2", title: "Data Engineer" }));
+    await readBoth();
+    await screen.findByText(/Comparing the ad with your CV/);
+    matchPostingMock.mockResolvedValue(matchReport(35, { postingId: "2" }));
+
+    await userEvent.click(savedList().getByRole("button", { name: "Data Engineer" }));
+    expect(await screen.findByText("35")).toBeInTheDocument();
+    late.resolve(matchReport(72));
+
+    await expect(screen.findByText("72", {}, { timeout: 50 })).rejects.toThrow();
+    expect(screen.getByText("35")).toBeInTheDocument();
+  });
+});
+
+describe("opening a saved ad", () => {
+  beforeEach(() => {
+    listPostingsMock.mockResolvedValue([posting(), posting({ id: "2", title: "Data Engineer" })]);
+    getPostingMock.mockImplementation(async (id) => (id === "1" ? savedAd() : savedAd({ id, title: "Data Engineer" })));
+  });
+
+  async function open(title: string) {
+    await userEvent.click(await screen.findByRole("button", { name: title }));
+  }
+
+  it("shows it as it was read, without reading it again", async () => {
+    await renderApp();
+
+    await open("Backend Engineer");
+
+    expect(await adTitle()).toHaveFocus();
+    expect(screen.getByText("Kafka", { selector: "mark" })).toBeInTheDocument();
+    expect(getPostingMock).toHaveBeenCalledExactlyOnceWith("1");
+    expect(createPostingMock).not.toHaveBeenCalled();
+    expect(savedList().getByText("open now")).toBeInTheDocument();
+  });
+
+  it("reads it now when it could not be read before", async () => {
+    getPostingMock.mockResolvedValue(savedAd({ posting: null }));
+    createPostingMock.mockResolvedValue(savedAd());
+    await renderApp();
+
+    await open("Backend Engineer");
+
+    expect(await adTitle()).toBeInTheDocument();
+    expect(createPostingMock).toHaveBeenCalledExactlyOnceWith({ source: "PASTE", text: AD });
+  });
+
+  it("keeps what is in the box for later", async () => {
+    await renderApp();
+    await userEvent.type(adBox(), "Another ad, not read yet");
+
+    await open("Backend Engineer");
+    await adTitle();
+    await userEvent.click(screen.getByRole("button", { name: "Read another ad" }));
+
+    expect(adBox()).toHaveValue("Another ad, not read yet");
+  });
+
+  it("keeps the ad on screen when another one can't be opened", async () => {
+    await renderApp();
+    await open("Backend Engineer");
+    await adTitle();
+    getPostingMock.mockRejectedValue(new ApiError(404, "This job ad isn't saved here. Paste it again."));
+
+    await open("Data Engineer");
+
+    expect(await savedList().findByRole("alert")).toHaveTextContent("This job ad isn't saved here. Paste it again.");
+    expect(await adTitle()).toBeInTheDocument();
+  });
+
+  it("shows the last one that was asked for, whichever comes first", async () => {
+    const slow = deferred<PostingDetails>();
+    getPostingMock.mockReturnValueOnce(slow.promise);
+    await renderApp();
+
+    await open("Backend Engineer");
+    await open("Data Engineer");
+    expect(await adTitle("Data Engineer")).toBeInTheDocument();
+    slow.resolve(savedAd());
+
+    await expect(screen.findByRole("heading", { name: "Backend Engineer" }, { timeout: 50 })).rejects.toThrow();
+  });
+});
+
+describe("deleting a saved ad", () => {
+  beforeEach(() => {
+    listPostingsMock.mockResolvedValue([posting(), posting({ id: "2", title: "Data Engineer" })]);
+    getPostingMock.mockResolvedValue(savedAd());
+    deletePostingMock.mockResolvedValue(undefined);
+  });
+
+  async function remove(title: string) {
+    await userEvent.click(await savedList().findByRole("button", { name: `Delete ${title}` }));
+    await userEvent.click(savedList().getByRole("button", { name: "Delete" }));
+  }
+
+  it("takes it out of the list", async () => {
+    await renderApp();
+
+    await remove("Backend Engineer");
+
+    expect(deletePostingMock).toHaveBeenCalledExactlyOnceWith("1");
+    await waitFor(() => expect(savedList().queryByText("Backend Engineer")).not.toBeInTheDocument());
+    expect(savedList().getByText("Data Engineer")).toBeInTheDocument();
+  });
+
+  it("gives the box back when it is the ad on screen, beside the CV", async () => {
+    getCurrentCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    await renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Backend Engineer" }));
+    await screen.findByText("72");
+
+    await remove("Backend Engineer");
+
+    await waitFor(() => expect(adBox()).toBeInTheDocument());
+    expect(screen.queryByText("72")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+  });
+
+  it("leaves the ad on screen when it is another one", async () => {
+    await renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Backend Engineer" }));
+    await adTitle();
+
+    await remove("Data Engineer");
+
+    await waitFor(() => expect(savedList().queryByText("Data Engineer")).not.toBeInTheDocument());
+    expect(await adTitle()).toBeInTheDocument();
+  });
+});
+
+describe("small screens, where one view shows at a time", () => {
   function scrollTo(y: number) {
     vi.stubGlobal("scrollY", y);
   }
@@ -566,7 +913,7 @@ describe("small screens, where one side shows at a time", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows both sides on the home page, so there is nothing to switch", async () => {
+  it("shows everything on the home page, so there is nothing to choose", async () => {
     await renderApp();
 
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
@@ -579,40 +926,58 @@ describe("small screens, where one side shows at a time", () => {
     await userEvent.upload(fileInput, pdfFile());
 
     await screen.findByText("Jane Doe");
-    expect(sideOnScreen()).toBe("Your CV");
+    expect(viewOnScreen()).toBe("Your CV");
   });
 
-  it("doesn't take away the ad that is being read when the CV is ready", async () => {
-    const pending = deferred<CvUploadResponse>();
+  it("goes from the CV to the report once the CV is read", async () => {
+    uploadCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    createPostingMock.mockResolvedValue(savedAd());
+    const { fileInput } = await renderApp();
+    await pasteAndRead(AD);
+    await adTitle();
+    expect(viewOnScreen()).toBe("Job ad");
+    await userEvent.click(views().getByRole("button", { name: "Your CV" }));
+
+    await userEvent.upload(fileInput, pdfFile());
+
+    await screen.findByText("72");
+    expect(viewOnScreen()).toBe("Report");
+    expect(views().getAllByRole("button").map((button) => button.textContent)).toEqual(["Report", "Job ad", "Your CV"]);
+  });
+
+  it("stays on the ad when that is what the user chose to see", async () => {
+    const pending = deferred<CvDetails>();
     uploadCvMock.mockReturnValue(pending.promise);
     createPostingMock.mockResolvedValue(savedAd());
     const { fileInput } = await renderApp();
     await userEvent.upload(fileInput, pdfFile());
     await pasteAndRead(AD);
     await adTitle();
+    await userEvent.click(views().getByRole("button", { name: "Job ad" }));
 
     pending.resolve(cvResponse("Jane Doe"));
 
     await screen.findByText("Jane Doe");
-    expect(sideOnScreen()).toBe("Job ad");
+    expect(viewOnScreen()).toBe("Job ad");
   });
 
-  it("comes back to each side where it was left", async () => {
+  it("comes back to each view where it was left", async () => {
     uploadCvMock.mockResolvedValue(cvResponse("Jane Doe"));
     createPostingMock.mockResolvedValue(savedAd());
     const { fileInput } = await renderApp();
     await pasteAndRead(AD);
     await adTitle();
     await userEvent.upload(fileInput, pdfFile());
+    await screen.findByText("72");
 
     scrollTo(300);
-    await userEvent.click(screen.getByRole("button", { name: "Your CV" }));
-    expect(sideOnScreen()).toBe("Your CV");
+    await userEvent.click(views().getByRole("button", { name: "Your CV" }));
+    expect(viewOnScreen()).toBe("Your CV");
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
 
     scrollTo(120);
-    await userEvent.click(screen.getByRole("button", { name: "Job ad" }));
-    expect(sideOnScreen()).toBe("Job ad");
+    await userEvent.click(views().getByRole("button", { name: "Report" }));
+    expect(viewOnScreen()).toBe("Report");
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300);
   });
 });

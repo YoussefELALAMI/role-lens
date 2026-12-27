@@ -2,25 +2,26 @@ package com.rolelens.api.job.service;
 
 
 import com.rolelens.api.job.dto.CvAnalysisResult;
-import com.rolelens.api.job.dto.CvUploadResponse;
+import com.rolelens.api.job.dto.CvDetails;
 import com.rolelens.api.job.entity.Cv;
+import com.rolelens.api.job.entity.CvProfileEntity;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import com.rolelens.api.job.repository.CvRepository;
 import com.rolelens.api.job.utilities.ControlCharacters;
+import com.rolelens.api.job.utilities.CvTextStripper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -31,19 +32,22 @@ public class CvService {
 
     private final CvRepository cvRepository;
     private final CvAnalysisService analysisService;
-    private final ObjectMapper objectMapper;
 
     public CvService(
             CvRepository cvRepository,
-            CvAnalysisService analysisService,
-            ObjectMapper objectMapper
+            CvAnalysisService analysisService
     ) {
         this.cvRepository = cvRepository;
         this.analysisService = analysisService;
-        this.objectMapper = objectMapper;
     }
 
-    public CvUploadResponse uploadCV(MultipartFile file) {
+    /** The last CV uploaded, the one that the job ads are compared with. Empty before the first upload. */
+    public Optional<CvDetails> current() {
+        return cvRepository.findFirstByOrderByUploadedAtDesc()
+                .map(cv -> details(cv, null));
+    }
+
+    public CvDetails uploadCV(MultipartFile file) {
         validateFile(file);
 
         byte[] pdfBytes;
@@ -60,27 +64,23 @@ public class CvService {
         validatePdfSignature(pdfBytes);
 
         byte[] hash = calculateSha256(pdfBytes);
+        String fileName = safeFileName(file.getOriginalFilename());
+        ExtractedCv extracted = extractText(pdfBytes);
 
         Cv cv = cvRepository.findByFileSha256(hash).orElse(null);
 
         if (cv == null) {
-            ExtractedCv extracted = extractText(pdfBytes);
-
-            cv = new Cv(
-                    safeFileName(file.getOriginalFilename()),
-                    hash,
-                    extracted.pageCount(),
-                    extracted.rawText()
-            );
-
-            cv = cvRepository.save(cv);
+            cv = new Cv(fileName, hash, extracted.pageCount(), extracted.rawText());
         } else {
-            // Same PDF: reuse its existing row and text.
-            cv.touchUploadedAt();
-            cv = cvRepository.save(cv);
+            // Same PDF: it keeps its row, and the match reports that go with it.
+            cv.uploadAgain(fileName, extracted.rawText());
         }
 
+        cv = cvRepository.save(cv);
+
         // Always retry analysis on upload, including repeated uploads.
+        JsonNode atsView = null;
+
         try {
             CvAnalysisResult result =
                     analysisService.analyze(cv.getId(), cv.getRawText());
@@ -90,35 +90,33 @@ public class CvService {
                         "Model returned no result");
             }
 
-            JsonNode findings = result.atsFindings() != null
+            cv.updateFindings(result.atsFindings() != null
                     ? result.atsFindings()
-                    : JsonNodeFactory.instance.arrayNode();
-
-            cv.updateFindings(findings);
-            cvRepository.save(cv);
-
-            return new CvUploadResponse(
-                    cv.getId(),
-                    cv.getRawText(),
-                    result.atsView(),
-                    findings,
-                    result.profile()
-            );
+                    : JsonNodeFactory.instance.arrayNode());
+            cv = cvRepository.save(cv);
+            atsView = result.atsView();
 
         } catch (ModelProcessingException e) {
-            // Keep existing findings if this retry fails.
-            JsonNode previousFindings = cv.getAtsFindings();
-
-            return new CvUploadResponse(
-                    cv.getId(),
-                    cv.getRawText(),
-                    null,
-                    previousFindings,
-                    null
-            );
+            // The CV is saved, and its last reading is kept if it has one.
         }
+
+        return details(cv, atsView);
     }
 
+    /** The same answer for an upload and for a later visit. */
+    private CvDetails details(Cv cv, JsonNode atsView) {
+        CvProfileEntity reading = analysisService.lastReadingOf(cv.getId()).orElse(null);
+
+        return new CvDetails(
+                cv.getId(),
+                cv.getFileName(),
+                cv.getRawText(),
+                atsView,
+                cv.getAtsFindings(),
+                reading == null ? null : reading.getProfile(),
+                reading != null && analysisService.isOutdated(reading)
+        );
+    }
 
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
@@ -190,7 +188,7 @@ public class CvService {
             }
 
             String rawText = ControlCharacters.remove(
-                    new PDFTextStripper().getText(document));
+                    new CvTextStripper().getText(document));
 
             if (rawText == null || rawText.isBlank()) {
                 throw new ResponseStatusException(

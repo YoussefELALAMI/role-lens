@@ -1,10 +1,14 @@
 package com.rolelens.api.support;
 
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
+import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
@@ -21,6 +25,16 @@ public final class TestPdfs {
     /** A one-page PDF with each given string on its own line. */
     public static byte[] withLines(String... lines) {
         return build(1, lines, null);
+    }
+
+    /** The same page, in a font that says its letters are taller than the space between two lines. */
+    public static byte[] withTallLetters(String... lines) {
+        COSDictionary font = new PDType1Font(Standard14Fonts.FontName.HELVETICA).getCOSObject();
+        PDFontDescriptor descriptor = new PDFontDescriptor(new COSDictionary());
+        descriptor.setFontName(Standard14Fonts.FontName.HELVETICA.getName());
+        descriptor.setFontBoundingBox(new PDRectangle(0, -600, 1000, 3400));
+        font.setItem(COSName.FONT_DESC, descriptor);
+        return build(1, lines, null, font);
     }
 
     /** A PDF whose pages have no text at all, like a scanned CV. */
@@ -45,6 +59,10 @@ public final class TestPdfs {
     }
 
     private static byte[] build(int pageCount, String[] lines, StandardProtectionPolicy policy) {
+        return build(pageCount, lines, policy, new PDType1Font(Standard14Fonts.FontName.HELVETICA).getCOSObject());
+    }
+
+    private static byte[] build(int pageCount, String[] lines, StandardProtectionPolicy policy, COSDictionary font) {
         try (PDDocument document = new PDDocument();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 
@@ -55,7 +73,7 @@ public final class TestPdfs {
                 if (i == 0 && lines.length > 0) {
                     try (PDPageContentStream content = new PDPageContentStream(document, page)) {
                         content.beginText();
-                        content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                        content.setFont(new PDType1Font(font), 12);
                         content.setLeading(16);
                         content.newLineAtOffset(72, 720);
                         for (String line : lines) {

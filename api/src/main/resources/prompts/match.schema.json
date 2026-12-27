@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requirements"
+  ],
+  "properties": {
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "line",
+          "words",
+          "reason",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the requirement, such as R1 or N1"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the CV line that shows it best; null when no line shows it"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The few words of that line that show it, copied character for character; for a technology, only its name; null when no line shows it"
+          },
+          "reason": {
+            "type": "string",
+            "description": "One short sentence in English: what the CV shows or does not show"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "shown",
+              "close",
+              "absent"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

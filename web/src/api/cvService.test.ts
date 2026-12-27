@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_CV_SIZE_BYTES, uploadCv } from "./cvService";
+import { getCurrentCv, MAX_CV_SIZE_BYTES, uploadCv } from "./cvService";
 import { ApiError } from "./httpClient";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -41,10 +41,12 @@ describe("uploadCv", () => {
   it("returns the extracted text from the response", async () => {
     const payload = {
       id: "abc",
+      fileName: "jane-cv.pdf",
       rawText: "Jane Doe\nBackend Engineer",
       atsView: null,
       atsFindings: [],
       profile: null,
+      outdated: false,
     };
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify(payload), {
@@ -68,6 +70,25 @@ describe("uploadCv", () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 400, message: "PDF contains no extractable text" });
+  });
+});
+
+describe("getCurrentCv", () => {
+  it("asks for the last CV uploaded with GET /api/cv/current", async () => {
+    const payload = { id: "abc", fileName: "jane-cv.pdf", rawText: "Jane Doe" };
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(payload), { status: 200 }));
+
+    await expect(getCurrentCv()).resolves.toEqual(payload);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/cv/current");
+    expect(init?.method).toBe("GET");
+  });
+
+  it("gives undefined when there is no CV yet", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(getCurrentCv()).resolves.toBeUndefined();
   });
 });
 

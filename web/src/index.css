@@ -23,6 +23,7 @@
   --text: 1.125rem; /* the documents */
   --title: 1.75rem;
   --headline: clamp(2.75rem, 1.5rem + 4.25vw, 4.5rem);
+  --score: 3rem;
 
   --leading: 1.65; /* the documents, to be read at length */
   --leading-title: 1.1;
@@ -80,6 +81,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ul {
   margin: 0;

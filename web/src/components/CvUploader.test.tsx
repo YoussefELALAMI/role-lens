@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ const pdf = new File(["%PDF-1.4"], "jane-cv.pdf", { type: "application/pdf" });
 /** What the browser tells the page while a file is dragged, before it is dropped. */
 const fileDrag = { dataTransfer: { types: ["Files"] } };
 
-type Options = Partial<Pick<ComponentProps<typeof CvUploader>, "isUploading" | "fileName" | "error">>;
+type Options = Partial<ComponentProps<typeof CvUploader>>;
 
 function setup(options: Options = {}) {
   const onFileSelected = vi.fn();
@@ -53,11 +53,47 @@ describe("CvUploader wording", () => {
   });
 
   it("says why the last file was refused, in the place of the invitation", () => {
-    setup({ error: "This file is not a PDF." });
+    setup({ error: { fileName: "photo.pdf", text: "This file is not a PDF." } });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("This file is not a PDF.");
+    expect(screen.getByRole("alert")).toHaveTextContent("photo.pdf This file is not a PDF.");
     expect(screen.queryByText("Drop a PDF here, up to 5 MB.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload CV" })).toBeEnabled();
+  });
+
+  it("keeps the name of the CV that is there beside the one that was refused", () => {
+    setup({ fileName: "jane-cv.pdf", error: { fileName: "photo.pdf", text: "This file is not a PDF." } });
+
+    expect(screen.getByRole("status")).toHaveTextContent("jane-cv.pdf");
+    expect(screen.getByRole("alert")).toHaveTextContent("photo.pdf This file is not a PDF.");
+    expect(screen.getByRole("button", { name: "Replace CV" })).toBeEnabled();
+  });
+
+  it("says that it is looking for the last CV, instead of asking for one", () => {
+    setup({ isLoading: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Looking for the CV you uploaded last…");
+    expect(screen.queryByText("Drop a PDF here, up to 5 MB.")).not.toBeInTheDocument();
+  });
+
+  it("offers to see the CV of the last visit, but not while another one is being read", async () => {
+    const onOpen = vi.fn();
+    setup({ fileName: "jane-cv.pdf", about: "52 skills found", onOpen });
+    expect(screen.getByRole("status")).toHaveTextContent("52 skills found");
+
+    await userEvent.click(screen.getByRole("button", { name: "See it" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    setup({ fileName: "new-cv.pdf", about: "52 skills found", isUploading: true, onOpen });
+    expect(screen.queryByRole("button", { name: "See it" })).not.toBeInTheDocument();
+    expect(screen.queryByText("52 skills found")).not.toBeInTheDocument();
+  });
+
+  it("asks for the same CV again when an earlier version read it", () => {
+    setup({ fileName: "jane-cv.pdf", about: "An earlier version read this CV.", isOutdated: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent("An earlier version read this CV.");
+    expect(screen.getByRole("button", { name: "Upload it again" })).toBeEnabled();
   });
 });
 

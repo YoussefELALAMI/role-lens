@@ -4,15 +4,15 @@ import type { ExtractedPosting, RequirementType } from "./api/postings";
 /** What a mark means: the ad requires it, the ad counts it as a plus, or the CV shows this skill. */
 export type Kind = "required" | "plus" | "skill";
 
-/** What the margin says about the marks of one line. */
+/** What the margin says beside a line. */
 export interface Note {
   id: string;
   kind: Kind;
-  /** The types of requirement ("technology") for an ad, the names of the skills for a CV. */
+  /** The types of requirement ("technology") for an ad, the name of the skill for a CV. */
   labels: string[];
 }
 
-/** A piece of a line. It is marked when it has a note. */
+/** A piece of a line. It is marked when it has a note, which can be beside another line. */
 export interface Part {
   text: string;
   note?: Note;
@@ -31,18 +31,20 @@ export interface MarkedDocument {
   unplaced: Line[];
 }
 
-interface Word {
-  text: string;
+/** Characters of the document, from start to end (not included). */
+interface Place {
   start: number;
   end: number;
 }
 
-/** Characters of the document to mark, from start to end (not included). */
-interface Finding {
-  kind: Kind;
-  label: string;
-  start: number;
-  end: number;
+interface Word extends Place {
+  text: string;
+  hasCapital: boolean;
+}
+
+/** Characters to mark, and the note that explains them. */
+interface Finding extends Place {
+  note: Note;
 }
 
 const TYPE_LABELS: Record<RequirementType, string> = {
@@ -61,55 +63,103 @@ export function markAd(adText: string, posting: ExtractedPosting | null): Marked
   const requirements = [
     ...(posting?.mustHaves ?? []).map((requirement) => ({ ...requirement, kind: "required" as const })),
     ...(posting?.niceToHaves ?? []).map((requirement) => ({ ...requirement, kind: "plus" as const })),
-  ].map(({ kind, type, text: quote }) => {
-    const wanted = splitWords(quote);
-    return { kind, label: TYPE_LABELS[type], quote, length: wanted.length, places: placesOf(wanted, words) };
-  });
+  ].map(({ kind, type, text: quote }) => ({
+    kind,
+    label: TYPE_LABELS[type],
+    quote,
+    places: placesOf(splitWords(quote), words),
+  }));
 
   // The API doesn't say where it read a requirement, and "Java" can be in the title, in the profile
   // and in the presentation of the team. What an ad asks for stands together, so take the place
   // nearest to a requirement that has only one.
   const sure = requirements.flatMap(({ places }) => (places.length === 1 ? places : []));
-  const distance = (place: number) => Math.min(...sure.map((other) => Math.abs(other - place)));
+  const distance = (place: Place) => Math.min(...sure.map((other) => Math.abs(other.start - place.start)));
+  const nearest = (places: Place[]) =>
+    places.reduce((best, next) => (distance(next) <= distance(best) ? next : best));
 
-  const findings: Finding[] = [];
-  const unplaced: Line[] = [];
-  for (const { kind, label, quote, length, places } of requirements) {
-    if (places.length === 0) {
-      unplaced.push(lineWithoutPlace(unplaced.length, quote, kind, label));
-      continue;
-    }
-    const first = places.reduce((best, next) => (distance(next) <= distance(best) ? next : best));
-    findings.push({ kind, label, start: words[first].start, end: words[first + length - 1].end });
-  }
+  const lines = emptyLines(text);
+  const findings = requirements
+    .filter(({ places }) => places.length > 0)
+    .map(({ kind, label, places }) => ({ kind, label, ...nearest(places) }))
+    .sort((a, b) => a.start - b.start)
+    .map(({ kind, label, start, end }): Finding => {
+      // One note for each line and kind, however many words are marked there.
+      const { number, notes } = lines[lineAt(start, text)];
+      let note = notes.find((other) => other.kind === kind);
+      if (!note) {
+        note = { id: `${number}-${kind}`, kind, labels: [] };
+        notes.push(note);
+      }
+      if (!note.labels.includes(label)) note.labels.push(label);
+      return { start, end, note };
+    });
 
-  return { lines: markLines(text, findings), unplaced };
+  return {
+    lines: mark(text, lines, findings),
+    unplaced: requirements
+      .filter(({ places }) => places.length === 0)
+      .map(({ quote, kind, label }, index) => lineWithoutPlace(index, quote, kind, label)),
+  };
 }
 
-/** Marks the words of a CV that prove each skill. */
+/** Marks the skills of a CV everywhere it names them. Their names are in the margin, once each. */
 export function markCv(cvText: string, skills: CvProfile["skills"]): MarkedDocument {
   const text = cleanLineBreaks(cvText);
   const words = splitWords(text);
+  const find = finderIn(text);
 
-  const findings: Finding[] = [];
-  const unplaced: Line[] = [];
-  for (const { name, quote } of skills) {
-    const quoteWords = splitWords(quote);
-    const [first] = placesOf(quoteWords, words);
-    if (first === undefined) {
-      unplaced.push(lineWithoutPlace(unplaced.length, quote, "skill", name));
-      continue;
-    }
+  const candidates = skills.map(({ name, quote }) => {
+    const line = find(quote);
+    const named = placesOfName(name, words);
+    // A word cut at the end of a line isn't found: its line is then the best there is.
+    const places = named.length > 0 || line === null ? named : [line];
+    return { name, quote, places, isInItsLine: (place: Place) => line !== null && isInside(place, line) };
+  });
+  const everywhere = candidates.flatMap(({ places }) => places);
 
-    const quoted = words.slice(first, first + quoteWords.length);
-    const nameWords = splitWords(name);
-    const [nameAt] = placesOf(nameWords, quoted);
-    // "AWS" can be proved by "Amazon Web Services": without the name, the whole quote is the proof.
-    const proof = nameAt === undefined ? quoted : quoted.slice(nameAt, nameAt + nameWords.length);
-    findings.push({ kind: "skill", label: name, start: proof[0].start, end: proof[proof.length - 1].end });
-  }
+  const placed = candidates.flatMap(({ name, places, isInItsLine }) => {
+    // The Spring of "Spring Boot" is another skill, unless Spring is nowhere else.
+    const alone = places.filter(
+      (place) => !everywhere.some((other) => isInside(place, other) && !isInside(other, place)),
+    );
+    const own = alone.length > 0 ? alone : places;
+    if (own.length === 0) return [];
+    const home = own.find(isInItsLine) ?? own[0];
+    // One letter is too little to look for elsewhere: "C'est" isn't C.
+    return [{ name, home, places: name.length === 1 ? [home] : own }];
+  });
 
-  return { lines: markLines(text, findings), unplaced };
+  const lines = emptyLines(text);
+  const findings = placed
+    .sort((a, b) => a.home.start - b.home.start)
+    .flatMap(({ name, home, places }, index): Finding[] => {
+      const note: Note = { id: `skill-${index}`, kind: "skill", labels: [name] };
+      lines[lineAt(home.start, text)].notes.push(note);
+      return places.map((place) => ({ ...place, note }));
+    });
+
+  return {
+    lines: mark(text, lines, findings),
+    unplaced: candidates
+      .filter(({ places }) => places.length === 0)
+      .map(({ name, quote }, index) => lineWithoutPlace(index, quote, "skill", name)),
+  };
+}
+
+/** The numbers of the lines that hold a quote of the CV, or none when it isn't there. */
+export function linesWith(quote: string, cvText: string): number[] {
+  const text = cleanLineBreaks(cvText);
+  const place = finderIn(text)(quote);
+  if (!place) return [];
+  const first = lineAt(place.start, text);
+  const last = lineAt(place.end, text);
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index + 1);
+}
+
+/** Whether a text has these words, one after the other. */
+export function says(text: string, wanted: string): boolean {
+  return placesOf(splitWords(wanted), splitWords(text)).length > 0;
 }
 
 function cleanLineBreaks(text: string): string {
@@ -117,23 +167,85 @@ function cleanLineBreaks(text: string): string {
 }
 
 /**
- * The words of a text and where they are, compared like the API does (PostingGrounding): letters and
- * digits, with the ending of C++ and C#. Case and accents don't count.
+ * The words of a text and where they are, cut like the API does (Words): letters and digits, with
+ * the ending of C++ and C#, and "C++17" is "C++" and "17". Case and accents don't count.
  */
 function splitWords(text: string): Word[] {
-  const word = /\p{L}[\p{L}\p{M}\p{N}]*(?:[+#]+(?![\p{L}\p{N}]))?|\p{N}+/gu;
+  const word = /\p{L}[\p{L}\p{M}]*[+#]+(?![\p{L}+#])|\p{L}[\p{L}\p{M}\p{N}]*|\p{N}+/gu;
   return Array.from(text.matchAll(word), (match) => ({
     // NFD writes "é" as "e" and an accent (\p{M}), which can then be removed.
     text: match[0].normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase(),
+    hasCapital: /\p{Lu}/u.test(match[0]),
     start: match.index,
     end: match.index + match[0].length,
   }));
 }
 
-/** Every place where the wanted words follow one another, as the index of the first one. */
-function placesOf(wanted: Word[], words: Word[]): number[] {
+/** Every place where the wanted words follow one another. */
+function placesOf(wanted: Word[], words: Word[], isSame = isSameWord): Place[] {
   if (wanted.length === 0) return [];
-  return words.flatMap((_, i) => (wanted.every((word, j) => words[i + j]?.text === word.text) ? [i] : []));
+  return words.flatMap(({ start }, i) =>
+    wanted.every((word, j) => words[i + j] && isSame(word, words[i + j]))
+      ? [{ start, end: words[i + wanted.length - 1].end }]
+      : [],
+  );
+}
+
+function isSameWord(wanted: Word, word: Word): boolean {
+  return wanted.text === word.text;
+}
+
+/** "React" isn't the "react" of "react quickly", unless the CV never writes it with a capital letter. */
+function placesOfName(name: string, words: Word[]): Place[] {
+  const wanted = splitWords(name);
+  const asWritten = placesOf(wanted, words, (a, b) => isSameWord(a, b) && (!a.hasCapital || b.hasCapital));
+  return asWritten.length > 0 ? asWritten : placesOf(wanted, words);
+}
+
+/**
+ * Finds a quote by its letters and digits only: the API takes away the bullets, joins the words cut at the
+ * end of a line, and puts two lines together.
+ */
+function finderIn(text: string): (quote: string) => Place | null {
+  const letters: string[] = [];
+  /** For each letter, where it is in the text. */
+  const places: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    for (const letter of lettersOf(text[i])) {
+      letters.push(letter);
+      places.push(i);
+    }
+  }
+  const all = letters.join("");
+
+  return (quote) => {
+    const wanted = lettersOf(quote);
+    if (wanted === "") return null;
+    for (let at = all.indexOf(wanted); at !== -1; at = all.indexOf(wanted, at + 1)) {
+      const start = places[at];
+      const end = places[at + wanted.length - 1] + 1;
+      // Whole words only: "Java" isn't in "JavaScript".
+      if (!lettersOf(text[start - 1] ?? "") && !lettersOf(text[end] ?? "")) return { start, end };
+    }
+    return null;
+  };
+}
+
+function lettersOf(text: string): string {
+  return text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function isInside(place: Place, other: Place): boolean {
+  return other.start <= place.start && place.end <= other.end;
+}
+
+/** The index of the line where a character is. */
+function lineAt(index: number, text: string): number {
+  return text.slice(0, index).split("\n").length - 1;
+}
+
+function emptyLines(text: string): Line[] {
+  return text.split("\n").map((_, index) => ({ number: index + 1, parts: [], notes: [] }));
 }
 
 function lineWithoutPlace(index: number, quote: string, kind: Kind, label: string): Line {
@@ -141,27 +253,12 @@ function lineWithoutPlace(index: number, quote: string, kind: Kind, label: strin
   return { number: index + 1, parts: [{ text: quote, note }], notes: [note] };
 }
 
-/** Cuts the text into lines, with one note for each line and kind, however many words are marked there. */
-function markLines(text: string, findings: Finding[]): Line[] {
-  const lines: Line[] = text.split("\n").map((_, index) => ({ number: index + 1, parts: [], notes: [] }));
-
-  const inOrder = [...findings].sort((a, b) => a.start - b.start);
-  const noteOf = new Map<Finding, Note>();
-  for (const finding of inOrder) {
-    const { number, notes } = lines[text.slice(0, finding.start).split("\n").length - 1];
-    let note = notes.find(({ kind }) => kind === finding.kind);
-    if (!note) {
-      note = { id: `${number}-${finding.kind}`, kind: finding.kind, labels: [] };
-      notes.push(note);
-    }
-    if (!note.labels.includes(finding.label)) note.labels.push(finding.label);
-    noteOf.set(finding, note);
-  }
-
+/** Fills the lines with their text, cut where a mark starts and ends. */
+function mark(text: string, lines: Line[], findings: Finding[]): Line[] {
   // The note of every marked character. The longest finding goes first: a short one inside it stays visible.
   const noteAt: (Note | undefined)[] = [];
-  for (const finding of inOrder.sort((a, b) => b.end - b.start - (a.end - a.start))) {
-    for (let i = finding.start; i < finding.end; i++) noteAt[i] = noteOf.get(finding);
+  for (const { start, end, note } of [...findings].sort((a, b) => b.end - b.start - (a.end - a.start))) {
+    for (let i = start; i < end; i++) noteAt[i] = note;
   }
 
   let current = 0;

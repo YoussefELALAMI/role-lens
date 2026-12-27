@@ -9,13 +9,15 @@ import java.util.UUID;
 /**
  * A saved ad with what it asks for.
  *
- * @param posting an {@link ExtractedPosting}, or null when the model could not read the ad this time
+ * @param posting an {@link ExtractedPosting}, or null when the ad has to be saved again to be read: the model
+ *                could not read it, or it was read by a version of RoleLens that had another shape
  */
 public record PostingDetails(
         UUID id,
         String title,
         String company,
         OffsetDateTime createdAt,
+        String text,
         JsonNode posting
 ) {
 
@@ -25,6 +27,7 @@ public record PostingDetails(
                 entity.getTitle(),
                 entity.getCompany(),
                 entity.getCreatedAt(),
-                entity.getExtracted());
+                entity.getRawText(),
+                ExtractedPosting.SCHEMA_VERSION.equals(entity.getSchemaVersion()) ? entity.getExtracted() : null);
     }
 }
