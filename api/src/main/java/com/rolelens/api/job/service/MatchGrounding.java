@@ -1,7 +1,6 @@
 package com.rolelens.api.job.service;
 
 import com.rolelens.api.job.dto.CvProfile;
-import com.rolelens.api.job.dto.CvProfile.Experience;
 import com.rolelens.api.job.dto.CvProfile.Language;
 import com.rolelens.api.job.dto.ExtractedPosting;
 import com.rolelens.api.job.dto.ExtractedPosting.Requirement;
@@ -18,8 +17,6 @@ import com.rolelens.api.job.enums.RequirementType;
 import com.rolelens.api.job.utilities.CvTechnologies;
 import com.rolelens.api.job.utilities.CvTechnologies.Found;
 import com.rolelens.api.job.utilities.CvText;
-import com.rolelens.api.job.utilities.ExperienceMonths;
-import com.rolelens.api.job.utilities.ExperienceMonths.Range;
 import com.rolelens.api.job.utilities.FitScore;
 import com.rolelens.api.job.utilities.LanguageLevel;
 import com.rolelens.api.job.utilities.RequiredExperience;
@@ -59,6 +56,10 @@ public final class MatchGrounding {
     private static final String NOT_PROVEN = "No line of the CV could be found to prove it.";
     private static final String ONLY_A_PART = "The CV names only a part of what the ad asks for here.";
 
+    /** With a longer list, the answer would take too long. The jobs that are left out of it count as close. */
+    private static final int MOST_JOBS_TO_ASK = 30;
+
+    private final String adTitle;
     private final MatchReading reading;
     private final CvText cv;
     private final CvProfile profile;
@@ -66,7 +67,9 @@ public final class MatchGrounding {
     private final List<Knockout> knockouts = new ArrayList<>();
     private int unverified;
 
-    private MatchGrounding(MatchReading reading, CvText cv, CvProfile profile, YearMonth currentMonth) {
+    private MatchGrounding(String adTitle, MatchReading reading, CvText cv, CvProfile profile,
+                           YearMonth currentMonth) {
+        this.adTitle = adTitle;
         this.reading = reading;
         this.cv = cv;
         this.profile = profile;
@@ -84,20 +87,54 @@ public final class MatchGrounding {
     /**
      * The requirements to ask the model about: what the code can't settle by itself. An authorization is
      * left out too, because no CV can show it.
+     * <p>
+     * A number of years stays in the list as long as there is something else to ask, but its answer isn't used:
+     * see {@link #jobsToAsk}. Without that line, the other answers changed: with one short ad, the model gave the
+     * answer of one requirement to the next, 7 times out of 9.
      *
      * @param profile the structured CV, or null when the model could not read it at upload
      */
     public static List<Requirement> toAsk(ExtractedPosting posting, CvText cv, CvProfile profile) {
-        return Stream.concat(posting.mustHaves().stream(), posting.niceToHaves().stream())
+        List<Requirement> left = requirementsOf(posting)
                 .filter(requirement -> requirement.type() != RequirementType.AUTHORIZATION)
                 .filter(requirement -> withoutTheModel(requirement, cv, profile).isEmpty())
                 .toList();
+        boolean isOnlyYears = left.stream()
+                .allMatch(requirement -> yearsIn(requirement, posting.title(), cv, profile).isPresent());
+        return isOnlyYears ? List.of() : left;
     }
 
-    /** @param profile the structured CV, or null when the model could not read it at upload */
+    /**
+     * When the ad gives a number of years: a question about each job of the CV that the code can't settle.
+     *
+     * @param profile the structured CV, or null when the model could not read it at upload
+     */
+    public static List<Requirement> jobsToAsk(ExtractedPosting posting, CvText cv, CvProfile profile) {
+        return requirementsOf(posting)
+                .flatMap(requirement -> yearsIn(requirement, posting.title(), cv, profile).stream())
+                .flatMap(years -> years.toAsk().stream())
+                .limit(MOST_JOBS_TO_ASK)
+                .toList();
+    }
+
+    private static Stream<Requirement> requirementsOf(ExtractedPosting posting) {
+        return Stream.concat(posting.mustHaves().stream(), posting.niceToHaves().stream());
+    }
+
+    /** Empty when the requirement gives no number of years, or when the CV has no job. */
+    private static Optional<YearsOfExperience> yearsIn(Requirement requirement, String adTitle, CvText cv,
+                                                       CvProfile profile) {
+        return requirement.type() != RequirementType.EXPERIENCE ? Optional.empty()
+                : YearsOfExperience.of(requirement, adTitle, cv, profile);
+    }
+
+    /**
+     * @param reading the answers to both lists of questions
+     * @param profile the structured CV, or null when the model could not read it at upload
+     */
     public static Result ground(ExtractedPosting posting, MatchReading reading, CvText cv, CvProfile profile,
                                 YearMonth currentMonth) {
-        return new MatchGrounding(reading, cv, profile, currentMonth).decide(posting);
+        return new MatchGrounding(posting.title(), reading, cv, profile, currentMonth).decide(posting);
     }
 
     private Result decide(ExtractedPosting posting) {
@@ -219,7 +256,7 @@ public final class MatchGrounding {
         if (!CvTechnologies.canCompare(inAd)) {
             return labelled;
         }
-        String name = labelled.cvQuote() == null ? null : answerTo(requirement).words().strip();
+        String name = labelled.cvQuote() == null ? null : answerTo(requirement.id()).words().strip();
         Found checked = name == null ? null : CvTechnologies.check(inAd, name, labelled.cvQuote()).orElse(null);
         if (checked != null) {
             return named(checked, name);
@@ -244,42 +281,35 @@ public final class MatchGrounding {
         return withoutTheModel(requirement, cv, profile).orElseGet(() -> halfWithoutTheName(requirement));
     }
 
-    /** The model says if the kind of job fits. The years are counted here, from the dates of the CV. */
+    /** The years have a class of their own. Without a number or a job to count, the model says if the kind fits. */
     private Finding experience(Requirement requirement, boolean mustHave) {
+        YearsOfExperience years = yearsIn(requirement, adTitle, cv, profile).orElse(null);
+        if (years == null) {
+            return withoutTheYears(requirement, mustHave);
+        }
+        YearsOfExperience.Finding found = years.compare(this::answerTo, currentMonth);
+        unverified += found.unverified();
+        if (mustHave) {
+            knockouts.add(new Knockout(KnockoutRule.YEARS, found.isMet(), found.reason()));
+        }
+        // Only a must-have can rule the CV out.
+        MatchStatus status = found.status() == MatchStatus.KNOCK_OUT && !mustHave
+                ? MatchStatus.MISSING : found.status();
+        return new Finding(status, found.cvQuote(), found.reason());
+    }
+
+    private Finding withoutTheYears(Requirement requirement, boolean mustHave) {
         Finding kind = halfWithoutTheName(requirement);
         RequiredExperience required = RequiredExperience.in(requirement.text()).orElse(null);
         if (required == null) {
             return kind;
         }
-        Range proven = provenMonths(required).orElse(null);
-        boolean underHalf = proven != null && proven.atMost() * 2 < required.months();
-        boolean atLeastHalf = proven != null && proven.atLeast() * 2 >= required.months();
-        String asked = " The ad asks for " + duration(required.months()) + ".";
-        if (!underHalf && !atLeastHalf) {
-            // No date to trust, or years without months, which leave room for both.
-            String note = "The dates of the CV aren't clear enough to count the years." + asked;
-            if (mustHave) {
-                knockouts.add(new Knockout(KnockoutRule.YEARS, null, note));
-            }
-            return kind.status() == MatchStatus.MISSING ? kind
-                    : new Finding(MatchStatus.TO_CHECK, kind.cvQuote(), note);
+        String note = YearsOfExperience.unclear(required);
+        if (mustHave) {
+            knockouts.add(new Knockout(KnockoutRule.YEARS, null, note));
         }
-
-        String note = "The jobs in the CV add up to " + total(proven, underHalf) + leftOut(required) + "." + asked;
-        if (mustHave && !underHalf && kind.status() == MatchStatus.MISSING) {
-            // Years of another job: enough of them, but they say nothing about this one.
-            knockouts.add(new Knockout(KnockoutRule.YEARS, null, kind.reason()));
-        } else if (mustHave) {
-            knockouts.add(new Knockout(KnockoutRule.YEARS, !underHalf, note));
-        }
-        if (underHalf) {
-            return new Finding(mustHave ? MatchStatus.KNOCK_OUT : MatchStatus.MISSING, null, note);
-        }
-        if (kind.status() != MatchStatus.COVERED) {
-            return kind;
-        }
-        boolean enough = proven.atLeast() >= required.months();
-        return new Finding(enough ? MatchStatus.COVERED : MatchStatus.PARTIAL, kind.cvQuote(), note);
+        return kind.status() == MatchStatus.MISSING ? kind
+                : new Finding(MatchStatus.TO_CHECK, kind.cvQuote(), note);
     }
 
     private Finding language(Requirement requirement, boolean mustHave) {
@@ -326,7 +356,7 @@ public final class MatchGrounding {
 
     /** What the model says, as long as the line it quotes is in the CV. */
     private Finding asLabelled(Requirement requirement) {
-        Answer answer = answerTo(requirement);
+        Answer answer = answerTo(requirement.id());
         if (answer == null) {
             return new Finding(MatchStatus.MISSING, null, NOT_MENTIONED);
         }
@@ -349,16 +379,16 @@ public final class MatchGrounding {
         String inAd = requirement.text();
         if (labelled.status() != MatchStatus.COVERED || !CvTechnologies.hasAKnownName(inAd)
                 || cv.technologies().find(inAd).isPresent()
-                || CvTechnologies.check(inAd, answerTo(requirement).words(), labelled.cvQuote()).isPresent()) {
+                || CvTechnologies.check(inAd, answerTo(requirement.id()).words(), labelled.cvQuote()).isPresent()) {
             return labelled;
         }
         return new Finding(MatchStatus.PARTIAL, labelled.cvQuote(), "The CV doesn't name it. " + labelled.reason());
     }
 
     /** Null when the model wasn't asked, or forgot it. */
-    private Answer answerTo(Requirement requirement) {
+    private Answer answerTo(String id) {
         return reading.requirements().stream()
-                .filter(answer -> answer.id().equals(requirement.id()))
+                .filter(answer -> answer.id().equals(id))
                 .findFirst().orElse(null);
     }
 
@@ -366,54 +396,6 @@ public final class MatchGrounding {
     private Finding unproven() {
         unverified++;
         return new Finding(MatchStatus.MISSING, null, NOT_PROVEN);
-    }
-
-    /** Empty when the CV has no dated job, or when one of the dates can't be trusted. */
-    private Optional<Range> provenMonths(RequiredExperience required) {
-        if (profile == null || profile.experience().isEmpty()) {
-            return Optional.empty();
-        }
-        // "Web developer (apprenticeship)", or "Example Corp (apprenticeship)".
-        List<Experience> jobs = profile.experience().stream()
-                .filter(job -> required.counts(job.title())
-                        && (job.employer() == null || required.counts(job.employer())))
-                .toList();
-        return ExperienceMonths.proven(jobs, cv, currentMonth);
-    }
-
-    // ----- the sentences ---------------------------------------------------
-
-    /** "3 years", or "at least 1 year 2 months" when the CV gives years without months. */
-    private static String total(Range months, boolean underHalf) {
-        if (months.atLeast() == months.atMost()) {
-            return duration(months.atLeast());
-        }
-        return underHalf ? "at most " + duration(months.atMost()) : "at least " + duration(months.atLeast());
-    }
-
-    private static String leftOut(RequiredExperience required) {
-        List<String> kinds = new ArrayList<>();
-        if (!required.internships()) {
-            kinds.add("internships");
-        }
-        if (!required.apprenticeships()) {
-            kinds.add("apprenticeships");
-        }
-        return kinds.isEmpty() ? "" : ", without " + String.join(" and ", kinds);
-    }
-
-    /** "2 years 5 months", "3 years", "1 month". */
-    private static String duration(int months) {
-        int years = months / 12;
-        int rest = months % 12;
-        if (years == 0) {
-            return plural(rest, "month");
-        }
-        return plural(years, "year") + (rest == 0 ? "" : " " + plural(rest, "month"));
-    }
-
-    private static String plural(int count, String unit) {
-        return count + " " + unit + (count == 1 ? "" : "s");
     }
 
     private static long count(List<MatchedRequirement> requirements, MatchStatus status) {

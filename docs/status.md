@@ -15,7 +15,7 @@ code, even if a folder, a column or a constant is waiting for it.
 | Reading a CV | Done | `CvService`, `CvAnalysisService`, `ProfileGrounding`, `useCv.ts` | Check jobs, years, education and languages as soon as they are read |
 | Showing a result | Done | `App.tsx`, `marks.ts`, `MarkedText.tsx` | Give a result an address: reloading the page goes back to the start |
 | Saved ads | Done | `JobPostingService`, `SavedAds.tsx`: list, open, delete | |
-| Match between an ad and a CV, and its score | Done | `MatchService`, `MistralMatcher`, `MatchGrounding`, `FitScore`, `useMatch.ts`, `MatchPanel.tsx` | Fewer lines that only come close: see [Known problems](#known-problems). A verdict in one word: its [rule](testing.md#the-verdict-of-a-report) is only in the tests |
+| Match between an ad and a CV, and its score | Done | `MatchService`, `MistralMatcher`, `MatchGrounding`, `YearsOfExperience`, `FitScore`, `useMatch.ts`, `MatchPanel.tsx` | Fewer lines that only come close: see [Known problems](#known-problems). A verdict in one word: its [rule](testing.md#the-verdict-of-a-report) is only in the tests |
 | What an ATS sees | Partial | The text of the PDF, in `CvPanel.tsx` | Checks on that text: `atsView` is always `null` and `atsFindings` always empty |
 | Advice on the CV | Not started | None | Comes after the match |
 | Mock interview | Not started | None | |
@@ -23,7 +23,7 @@ code, even if a folder, a column or a constant is waiting for it.
 | Accounts | Not started | None | Sign-in, one space per person |
 | Limits and deletion | Partial | A saved ad can be deleted, with its reports | A limit on calls, a way to delete a CV |
 | Quality of the model's readings | Partial | [The eval](testing.md#the-eval) compares whole reports with the verdicts of a person: `MatchEvalTest`, `Verdict`. [The skills](reading-with-a-model.md#how-many-skills-are-found) and [the match](reading-with-a-model.md#how-often-a-match-is-right) were measured once, outside the repository | Verdicts on real ads, and a first result |
-| Automated tests | Done, with gaps | 700 for the API, 224 for the page | [What nothing tests](testing.md#nothing-tests-these) |
+| Automated tests | Done, with gaps | 850 for the API, 224 for the page | [What nothing tests](testing.md#nothing-tests-these) |
 | Continuous integration | Done | `.github/workflows/ci.yml` | ESLint and the Docker images |
 | Running on one computer | Done | `docker-compose.yml` | |
 | Online version | Not started | None | Hosting, HTTPS, secrets, backups, and the points under [Before it goes online](#before-it-goes-online) |
@@ -43,8 +43,8 @@ Each was seen while running the app or by reading the code, as noted.
 | Jobs, years, education and languages of a CV are not checked when they are read | They are stored as they are. A match uses the jobs and the languages, and checks first that the years are in the CV | Read in `ProfileGrounding` and `ExperienceMonths`, seen in the example |
 | In a match, the model accepts lines that only come close | "Microservices" can be covered by services made with Spring Boot. On ads never seen before, about one status in 18 wasn't the expected one | [Measured](reading-with-a-model.md#how-often-a-match-is-right) |
 | A match only knows the tools of its table | Another tool that does the same job is missing, instead of partly covered | Read in `TechnologyNames` |
-| A match counts the years from the jobs that the model found in the CV | A job that it missed makes the total too low, and can give a false knock-out | Read in `MatchGrounding` |
-| A match adds up all the jobs, whatever they are | Three years as a cook and one as a developer make four years for "4 years in development" | Read in `MatchGrounding` |
+| A match counts the years from the jobs that the model found in the CV | A job that it missed makes the total too low, and can give a false knock-out | Read in `YearsOfExperience` |
+| The model finds it hard to tell close trades apart | When the names don't settle it, a job can count as close by mistake, or be left out. On new ads, about one label in six was wrong, and 5 statuses out of 108 | [Measured](reading-with-a-model.md#how-often-a-match-is-right) |
 | An ad that asks for the same thing in two ways | It counts twice in the score | Seen in trials |
 | Two uploads of the same new CV at the same moment | The second would get a `500`. The next try works | Read in `CvService`, not tested |
 | A CV over 5 MB sent straight to the API | "Maximum upload size exceeded" instead of the app's own sentence. The page stops such files before | Tested |
@@ -57,7 +57,7 @@ Each was seen while running the app or by reading the code, as noted.
 - **A CV read by an earlier version must be uploaded again.** The PDF isn't kept, so the app can't do it alone. The page says so.
 - **PDF only**, with text in it: a scan is refused, and so is a Word file.
 - **English and French.** The rules and their tests are written for these two languages. Others may work, but nobody has checked.
-- **The model must answer while the person waits**, for a minute at most.
+- **The model must answer while the person waits**, for a minute at most, or two for a match that makes two calls.
 - **The list of saved ads is sent whole.** With thousands of ads, it would need pages.
 
 ## Technical debt

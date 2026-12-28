@@ -90,6 +90,12 @@ public final class CvText {
         return Optional.of(text(words.get(place).line(), words.get(place + wanted.size() - 1).line()));
     }
 
+    /** The same, but only in the lines about one job: a line about another job proves nothing about this one. */
+    public Optional<String> lineWith(String quote, Integer lineNumber, JobLines.Place job) {
+        CvText itsLines = new CvText(lines.subList(job.first() - 1, job.last()));
+        return itsLines.lineWith(quote, lineNumber == null ? null : lineNumber - job.first() + 1);
+    }
+
     /**
      * The line that shows a skill best: a sentence rather than a list, because it shows the skill in use.
      *
@@ -140,6 +146,18 @@ public final class CvText {
     /** The technologies that the lines name. */
     public CvTechnologies technologies() {
         return technologies;
+    }
+
+    /** The lines about one job. */
+    public List<String> lines(JobLines.Place job) {
+        return lines().subList(job.first() - 1, job.last());
+    }
+
+    /** The lines, from 0, where these words start to follow each other. */
+    List<Integer> linesWith(String text) {
+        List<String> wanted = Words.of(text);
+        return wanted.isEmpty() ? List.of()
+                : placesOf(wanted).stream().map(place -> words.get(place).line()).distinct().toList();
     }
 
     /** The clean text, one line of the CV per line. */

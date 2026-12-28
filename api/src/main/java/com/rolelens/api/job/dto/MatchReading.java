@@ -14,7 +14,8 @@ import java.util.List;
  *
  * @param requirements one entry for each requirement that the model was asked about. One list for all of
  *                     them: with a second one for the technologies, the model mixed the two up 6 times
- *                     out of 10
+ *                     out of 10. The questions about the jobs of the CV get their answers in the same shape,
+ *                     from a call of their own
  */
 public record MatchReading(
         @NotNull @Size(max = 100) List<@NotNull @Valid Answer> requirements

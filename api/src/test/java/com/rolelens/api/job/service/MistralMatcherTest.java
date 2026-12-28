@@ -114,6 +114,35 @@ class MistralMatcherTest {
         server.verify();
     }
 
+    @Test
+    void asksAboutTheJobsInACallOfTheirOwn() {
+        // The code settled the first job.
+        List<Requirement> questions = List.of(
+                new Requirement("R2-J2", RequirementType.EXPERIENCE,
+                        "at least 6 years of\n  experience | in this job: Backend developer, Example Corp (lines 2 to 3)"),
+                new Requirement("N1-J2", RequirementType.EXPERIENCE,
+                        "2 ans en Java | in this job: Backend developer, Example Corp (lines 2 to 3)"));
+        server.expect(requestTo(URL))
+                .andExpect(jsonPath("$.messages[1].content").value("""
+                        <questions>
+                        Job: Backend Engineer
+                        Q1 | at least N years of experience | in this job: Backend developer, Example Corp (lines 2 to 3)
+                        Q2 | N ans en Java | in this job: Backend developer, Example Corp (lines 2 to 3)
+                        </questions>
+                        <cv>
+                        1: Jane Doe
+                        2: Backend developer, Example Corp
+                        3: Spring Boot, Kafka
+                        </cv>"""))
+                .andExpect(jsonPath("$.response_format.json_schema.name").value("match_jobs"))
+                .andRespond(withSuccess(chat(answers("Q1", "Q2")), MediaType.APPLICATION_JSON));
+
+        assertThat(matcher.compareJobs("Backend Engineer", questions, CV).requirements()).containsExactly(
+                new Answer("R2-J2", 2, "Backend developer", "It shows Q1.", Label.SHOWN),
+                new Answer("N1-J2", 2, "Backend developer", "It shows Q2.", Label.SHOWN));
+        server.verify();
+    }
+
     @ParameterizedTest(name = "answers about {0}")
     @ValueSource(strings = {
             "R1 N1",        // one is missing
@@ -146,9 +175,10 @@ class MistralMatcherTest {
         server.verify();
     }
 
-    @Test
-    void theSchemaMatchesTheRecords() {
-        JsonNode schema = ModelPrompt.load("TEST", List.of("requirements", "cv"), "match", mapper).schema();
+    @ParameterizedTest
+    @ValueSource(strings = {"match", "match-jobs"})
+    void theSchemasMatchTheRecords(String prompt) {
+        JsonNode schema = ModelPrompt.load("TEST", List.of("requirements", "cv"), prompt, mapper).schema();
         JsonNode answer = schema.path("properties").path("requirements").path("items");
 
         assertSameFields(schema, MatchReading.class);

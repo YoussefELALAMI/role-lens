@@ -1,6 +1,6 @@
 # Testing
 
-RoleLens has 924 automated tests: 700 for the API and 224 for the page. This guide explains what each kind of test proves, whether the
+RoleLens has 1,074 automated tests: 850 for the API and 224 for the page. This guide explains what each kind of test proves, whether the
 project uses BDD, how the language model is replaced, and what nothing tests yet. Apart from them, [an eval](#the-eval) compares the match reports
 with the verdicts of a person.
 
@@ -9,7 +9,7 @@ with the verdicts of a person.
 | | Unit tests of the API | Integration tests of the API | Tests of the page |
 |---|---|---|---|
 | **Question** | Is this class right? | Do the parts work together, from the HTTP request to the row? | Does the page do what the person expects? |
-| **Number** | 627 | 73 | 224 |
+| **Number** | 777 | 73 | 224 |
 | **Names** | `…Test`, `…Tests` | `…IT` | `*.test.ts`, `*.test.tsx` |
 | **What is real** | One class, or a few | Spring, the controllers, the services, PostgreSQL | The React components |
 | **What is replaced** | Repositories, model | The model | The network calls |
@@ -176,9 +176,10 @@ limit on the size of an upload, is therefore not tested.
 | Deciding which skills a CV has | `ProfileGroundingTest` (14) | Names that the CV doesn't have are dropped, missed ones are added, each is kept once with its best line, invented months are taken away | Whether jobs, years and degrees are true to the CV |
 | Counting experience | `ExperienceMonthsTest` (26), `CvDateTest` (13) | Overlaps, current jobs, years without months, dates that the CV doesn't have | |
 | Comparing an ad with a CV | `MatchControllerIT` (16), `MatchServiceTest` (4) | The report and its row, the same report again, another CV, a new prompt, a new month, two requests at once, an ad deleted in the meantime, no call when the code settles everything, every refusal | |
-| Deciding what a CV covers | `MatchGroundingTest` (70), `RequiredExperienceTest` (40), `LanguageLevelTest` (23), `FitScoreTest` (12) | Each rule: the proof, the name, the years, the languages, what is left to check, the score | Whether a line really shows the requirement: that is the model's word |
-| Finding a name, a date or a quote in a CV | `CvTechnologiesTest` (214), `CvTextTest` (48) | Other spellings, other names, kinds of tools, words that only look like a name, quotes over two lines, ways to write a month | A name that the table doesn't have |
-| Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (7), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | Status `429`, no answer in time, an answer that isn't JSON |
+| Deciding what a CV covers | `MatchGroundingTest` (67), `RequiredExperienceTest` (56), `LanguageLevelTest` (23), `FitScoreTest` (12) | Each rule: the proof, the name, the years, the languages, what is left to check, the score | Whether a line really shows the requirement: that is the model's word |
+| Deciding which jobs count towards the years | `YearsOfExperienceTest` (39), `JobLinesTest` (18), `DeveloperJobsTest` (40) | What the names settle, what is asked about each job, the lines of a job, the titles of developers, when it is a knock-out | Whether two trades are the same: that is the model's word |
+| Finding a name, a date or a quote in a CV | `CvTechnologiesTest` (251), `CvTextTest` (49) | Other spellings, other names, kinds of tools, words that only look like a name, quotes over two lines, ways to write a month | A name that the table doesn't have |
+| Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (9), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | Status `429`, no answer in time, an answer that isn't JSON |
 | The shape of answers | One test in each of these three `Mistral…Test` classes, with `SchemaAssertions` | The schema files and the Java records have the same fields | |
 | Comparing the reports with the verdicts of a person: [the eval](#the-eval) | `VerdictTest` (12), `EvalResultTest` (13), `EvalRunTest` (5) | The limits of each verdict, a gap found from a few words of the ad, the totals, the files of the example | Whether the reports are right: that is what a run of the eval shows |
 | Errors | `ApiExceptionHandlerTest` (3) | An unexpected error says nothing about the inside | |
@@ -223,7 +224,7 @@ cd api
 ./mvnw test -Peval "-Deval.data=src/test/resources/eval-example"    # two invented ads, to try it
 ```
 
-It needs Docker, and takes the key from the `.env` file at the root. It costs money: about two calls to the model for each ad, and one for the CV. That is
+It needs Docker, and takes the key from the `.env` file at the root. It costs money: two or three calls to the model for each ad, and one for the CV. That is
 why it never runs with the other tests, nor at a push. For the two invented ads, it prints this:
 
 ```text

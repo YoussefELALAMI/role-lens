@@ -58,7 +58,7 @@ flowchart TB
 - **Why it exists:** it serves the files of the page and passes `/api` calls on. The browser sees one address, so
   the API needs no CORS rules (the permissions a browser asks for when a page calls another address).
 - **How it works:** two rules. `/api/` goes to the API. Everything else is a file, or `index.html` when there is
-  no such file. nginx also refuses bodies over 6 MB and waits at most 75 seconds for an answer.
+  no such file. nginx also refuses bodies over 6 MB and waits at most 130 seconds for an answer.
 - **Talks to:** the API.
 - **Where:** [web/nginx.conf](../web/nginx.conf), and `server.proxy` in [web/vite.config.ts](../web/vite.config.ts).
 
@@ -153,7 +153,7 @@ flowchart TD
     cv -->|no| refused
     cv -->|yes| known{{"Compared before, and<br/>nothing changed since?"}}
     known -->|yes| fromRow["200, the saved report<br/>no call to the model"]
-    known -->|no| read["The code compares what it can,<br/>the model answers the rest"]
+    known -->|no| read["The code compares what it can,<br/>the model answers the rest,<br/>in two calls at most"]
     read --> valid{{"Valid answer?"}}
     valid -->|no| failed["503<br/>nothing saved"]
     valid -->|yes| ground["MatchGrounding checks the proofs,<br/>counts the years, FitScore gives the score"]
@@ -237,7 +237,7 @@ by itself:
 |---|---|---|---|
 | 5 MB for a CV | `spring.servlet.multipart.max-file-size`, `CvService.MAX_FILE_SIZE` | `MAX_CV_SIZE_BYTES` in `cvService.ts` | `client_max_body_size 6m` |
 | 30,000 characters for an ad | `JobPostingService.MAX_TEXT_LENGTH` | `MAX_AD_LENGTH` in `postings.ts` | |
-| Time to answer | Two tries of `mistral.timeout`, each followed by a pause: 62 s | none | `proxy_read_timeout 75s` |
+| Time to answer | Two tries of `mistral.timeout`, each followed by a pause: 62 s for one call. A match can make two: 124 s | none | `proxy_read_timeout 130s` |
 
 ## Security
 

@@ -5,6 +5,7 @@ import com.rolelens.api.job.dto.ExtractedPosting;
 import com.rolelens.api.job.dto.ExtractedPosting.Requirement;
 import com.rolelens.api.job.dto.MatchDetails;
 import com.rolelens.api.job.dto.MatchReading;
+import com.rolelens.api.job.dto.MatchReading.Answer;
 import com.rolelens.api.job.dto.MatchResult;
 import com.rolelens.api.job.entity.Cv;
 import com.rolelens.api.job.entity.JobPosting;
@@ -29,6 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -109,7 +111,8 @@ public class MatchService {
 
         ExtractedPosting extracted = objectMapper.treeToValue(posting.getExtracted(), ExtractedPosting.class);
         CvText cvText = CvText.of(cv.getRawText());
-        MatchReading reading = read(posting, MatchGrounding.toAsk(extracted, cvText, profile), cvText);
+        MatchReading reading = read(posting, MatchGrounding.toAsk(extracted, cvText, profile),
+                MatchGrounding.jobsToAsk(extracted, cvText, profile), cvText);
         MatchGrounding.Result result = MatchGrounding.ground(extracted, reading, cvText, profile, currentMonth);
 
         return save(new MatchReport(posting.getId(), cv.getId(), inputHash, result.match().fitScore(),
@@ -117,16 +120,21 @@ public class MatchService {
                 matcher.promptVersion(), MatchResult.SCHEMA_VERSION, OffsetDateTime.now(clock)));
     }
 
-    private MatchReading read(JobPosting posting, List<Requirement> requirements, CvText cv) {
-        if (requirements.isEmpty()) {
-            return new MatchReading(List.of());
-        }
+    /** What the model says about the requirements, then about the jobs. It is only asked what is left to ask. */
+    private MatchReading read(JobPosting posting, List<Requirement> requirements, List<Requirement> jobs, CvText cv) {
+        List<Answer> answers = new ArrayList<>();
         try {
-            return matcher.match(posting.getTitle(), requirements, cv);
+            if (!requirements.isEmpty()) {
+                answers.addAll(matcher.match(posting.getTitle(), requirements, cv).requirements());
+            }
+            if (!jobs.isEmpty()) {
+                answers.addAll(matcher.compareJobs(posting.getTitle(), jobs, cv).requirements());
+            }
         } catch (ModelProcessingException e) {
             log.warn("Posting {} could not be compared: {}", posting.getId(), e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, MODEL_DOWN);
         }
+        return new MatchReading(answers);
     }
 
     private SavedMatch save(MatchReport report) {

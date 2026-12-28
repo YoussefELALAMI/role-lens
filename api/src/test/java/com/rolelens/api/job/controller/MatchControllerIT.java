@@ -95,7 +95,7 @@ class MatchControllerIT {
             new Experience("Backend developer", "Example Corp", CvDate.of(2022, 1), CvDate.of(2023, 12));
 
     private static final String AD = "Backend Engineer\nExample Corp, Lyon\n\n"
-            + "You know Spring Boot and Kubernetes. The job asks for at least 3 years of experience. "
+            + "You know Spring Boot and Kubernetes. The job asks for at least 3 years in web development. "
             + "RabbitMQ is a plus.\n"
             + "We build software for shops, in a team of six people. ".repeat(6);
 
@@ -133,7 +133,7 @@ class MatchControllerIT {
                 "Lyon", RemotePolicy.HYBRID,
                 List.of(new LabelledRequirement(RequirementType.TECHNOLOGY, "Spring Boot", Importance.REQUIRED),
                         new LabelledRequirement(RequirementType.TECHNOLOGY, "Kubernetes", Importance.REQUIRED),
-                        new LabelledRequirement(RequirementType.EXPERIENCE, "at least 3 years of experience",
+                        new LabelledRequirement(RequirementType.EXPERIENCE, "at least 3 years in web development",
                                 Importance.REQUIRED),
                         new LabelledRequirement(RequirementType.TECHNOLOGY, "RabbitMQ", Importance.OPTIONAL)),
                 3));
@@ -146,8 +146,11 @@ class MatchControllerIT {
         matcher.reset();
         matcher.willReturn(new MatchReading(List.of(
                 new Answer("R2", 3, "Kubernetes", "It names Kubernetes.", Label.SHOWN),
-                new Answer("R3", 2, "Backend developer", "A backend job.", Label.SHOWN),
+                // Not used: the years come from the answers about the jobs.
+                new Answer("R3", null, null, "It does not show it.", Label.ABSENT),
                 new Answer("N1", null, null, "It does not mention RabbitMQ.", Label.ABSENT))));
+        matcher.willReturnForTheJobs(new MatchReading(List.of(
+                new Answer("R3-J1", 2, "Backend developer", "A backend job.", Label.SHOWN))));
     }
 
     private void upload(byte[] cv) throws Exception {
@@ -221,7 +224,10 @@ class MatchControllerIT {
         assertThat(matcher.lastJobTitle()).isEqualTo("Backend Engineer");
         // The CV names Spring Boot: no need to ask.
         assertThat(matcher.lastRequirements()).extracting(Requirement::text)
-                .containsExactly("Kubernetes", "at least 3 years of experience", "RabbitMQ");
+                .containsExactly("Kubernetes", "at least 3 years in web development", "RabbitMQ");
+        // The years are asked again, one job at a time.
+        assertThat(matcher.lastJobs()).extracting(Requirement::text).containsExactly(
+                "at least 3 years in web development | in this job: Backend developer, Example Corp");
         assertThat(matcher.lastCv().numbered()).contains("3: Built a payment service with Spring Boot and Kafka");
     }
 
@@ -250,7 +256,8 @@ class MatchControllerIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(first))
                 .andExpect(jsonPath("$.match.fitScore").value(50));
-        assertThat(matcher.calls()).isEqualTo(1);
+        // One about the requirements, and one about the jobs.
+        assertThat(matcher.calls()).isEqualTo(2);
         assertThat(reports.count()).isEqualTo(1);
     }
 
@@ -280,7 +287,7 @@ class MatchControllerIT {
         // Back to the first one: its report is still there.
         upload(JANES_CV);
         match(posting).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(first));
-        assertThat(matcher.calls()).isEqualTo(2);
+        assertThat(matcher.calls()).isEqualTo(4);
     }
 
     @Test
@@ -288,8 +295,12 @@ class MatchControllerIT {
         profileModel.willFail();
         upload(JANES_CV);
         String posting = save(AD);
+        // Without a list of jobs, the years are one requirement like the others.
+        matcher.willReturn(new MatchReading(List.of(
+                new Answer("R3", 2, "Backend developer", "A backend job.", Label.SHOWN))));
         match(posting).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.match.requirements[2].status").value("to_check"));
+        assertThat(matcher.lastJobs()).isNull();
 
         profileModel.willReturn(new CvReading(
                 List.of(TWO_YEARS), List.of(), FakeProfileExtractor.skills(), List.of()));
@@ -326,7 +337,7 @@ class MatchControllerIT {
         upload(JANES_CV);
 
         match(posting).andExpect(status().isOk());
-        assertThat(matcher.calls()).isEqualTo(1);
+        assertThat(matcher.calls()).isEqualTo(2);
     }
 
     // ----- a deleted ad ----------------------------------------------------

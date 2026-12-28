@@ -1,5 +1,6 @@
 package com.rolelens.api.job.utilities;
 
+import com.rolelens.api.job.dto.MatchReading.Label;
 import com.rolelens.api.job.utilities.CvTechnologies.Found;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -390,6 +391,99 @@ class CvTechnologiesTest {
     void refusesWordsWithoutTheName() {
         assertThat(CvTechnologies.check("Talend Studio", "Informatica", "the line")).isEmpty();
         assertThat(CvTechnologies.check("Go", "Built services in Java", "the line")).isEmpty();
+    }
+
+    // ----- years with a language: the lines about a job --------------------
+
+    private static Optional<Label> inAJob(String lines, String inAd) {
+        return CvTechnologies.compareStack(inAd, List.of(lines.split(" # "))).map(CvTechnologies.Stack::label);
+    }
+
+    @ParameterizedTest(name = "\"{0}\" with \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+            "3 years of Java                       | Payment service in Java",
+            "3 years of Java                       | Payment service with Spring Boot and Kafka",
+            "3 ans en Python                       | API de paiement avec Django",
+            "3 years of JavaScript                 | Booking pages in React",
+            "3 years with .NET                     | Invoices in C#",
+            "3 years of C#                         | Invoices with ASP.NET",
+            // without a capital letter, when it can't be another word
+            "3 ans en développement java           | Payment service in Java",
+            "3 years of Java                       | Services en java, écrans en Angular",
+            "3 ans en java ou python               | Scripts in Python",
+            "3 ans sur Go / Rust                   | Services in Go",
+            // one of them is enough
+            "3 years of Java or Kotlin             | Android app in Kotlin",
+            "3 years of C/C++                      | Drivers in C++",
+            "3 years of React/Angular              | Booking pages in React",
+            "Python / Django / Flask, 3 ans        | API de paiement avec Django",
+            // all of them
+            "3 years of Java and Angular           | Java services # Angular pages",
+    })
+    void countsAJobThatUsesTheLanguage(String inAd, String lines) {
+        assertThat(inAJob(lines, inAd)).contains(Label.SHOWN);
+    }
+
+    @ParameterizedTest(name = "\"{0}\" with \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+            "3 years of Java and Angular           | Payment service in Java",
+            "3 years of Java/Angular               | Payment service in Java",
+            "3 years of Angular                    | Booking pages in React",
+            "3 years of Django                     | Scripts in Python",
+            "3 years of Java                       | Android app in Kotlin",
+            "3 years of C++                        | Drivers # C, Python",
+    })
+    void countsAJobAsCloseWhenItUsesAPartOfItOrSomethingClose(String inAd, String lines) {
+        assertThat(inAJob(lines, inAd)).contains(Label.CLOSE);
+    }
+
+    @ParameterizedTest(name = "\"{0}\" with \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+            "3 years of Python                     | Payment service in Java",
+            "3 years of Java                       | Booking pages in JavaScript",
+            "3 ans en développement COBOL          | Payment service in Java",
+            "3 years of Java                       | Batch programs in COBOL",
+    })
+    void doesNotCountAJobThatUsesAnotherLanguage(String inAd, String lines) {
+        assertThat(inAJob(lines, inAd)).contains(Label.ABSENT);
+    }
+
+    @ParameterizedTest(name = "\"{0}\" with \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+            // the job doesn't give its language
+            "3 years of Java                       | Payment service with Docker and PostgreSQL",
+            "3 years of Java                       | Developer, Spring 2024",
+            // it may be the name
+            "3 years of React                      | Services en Java, écrans en react",
+            "3 years of C++                        | Drivers in C",
+            // the ad gives none, or accepts others
+            "3 years in web development            | Payment service in Java",
+            "3 years in a similar job              | Payment service in Java",
+            "3 years in a team that reacts swift   | Payment service in Java",
+            "3 years of Python or an equivalent    | Payment service in Java",
+            "3 years with a language such as Go or Rust | Payment service in Java",
+            "3 years in Go-to-market               | Payment service in Java",
+    })
+    void leavesAJobToTheModelWhenTheNamesDoNotSettleIt(String inAd, String lines) {
+        assertThat(inAJob(lines, inAd)).isEmpty();
+    }
+
+    @Test
+    void quotesTheLineThatShowsTheLanguage() {
+        List<String> job = List.of("Developer, Example Corp", "Java, Kafka", "Built a service with Spring Boot");
+
+        assertThat(CvTechnologies.compareStack("3 years of Java", job)).get()
+                .extracting(CvTechnologies.Stack::line).isEqualTo("Java, Kafka");
+        assertThat(CvTechnologies.compareStack("3 years of Spring Boot", job)).get()
+                .extracting(CvTechnologies.Stack::line).isEqualTo("Built a service with Spring Boot");
+    }
+
+    @Test
+    void findsTheLanguageInWhatTheModelQuotes() {
+        assertThat(CvTechnologies.showsTheStack("3 years of Java", "services en java")).isTrue();
+        assertThat(CvTechnologies.showsTheStack("3 years of Java", "Spring Boot")).isTrue();
+        assertThat(CvTechnologies.showsTheStack("3 years of Java", "Software engineer")).isFalse();
+        assertThat(CvTechnologies.showsTheStack("3 years of Java and Angular", "Java")).isFalse();
     }
 
     // ----- is there a name at all? -----------------------------------------

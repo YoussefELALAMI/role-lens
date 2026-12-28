@@ -68,7 +68,7 @@ only part that reaches the database and the model. `web`, `api` and `postgres` a
 | [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
 | Database | PostgreSQL 17, Flyway | Ads, texts of CVs, what was read in them, and match reports |
 | Model | Mistral, `mistral-small-2603` | Reads the texts and answers in a fixed JSON shape |
-| Tests | JUnit, Testcontainers, Vitest, Testing Library | 700 tests for the API, 224 for the page |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 850 tests for the API, 224 for the page |
 | CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page, at every push |
 
 ## Run it

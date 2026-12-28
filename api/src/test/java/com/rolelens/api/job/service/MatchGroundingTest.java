@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.YearMonth;
+import java.util.Collections;
 import java.util.List;
 
 import static com.rolelens.api.job.dto.MatchReading.Label.ABSENT;
@@ -310,18 +311,23 @@ class MatchGroundingTest {
 
     // ----- the years: 24 months, or 36 with the apprenticeship -------------
 
+    /** What the model says about the two jobs. */
+    private static MatchReading jobs(String id, Label label) {
+        boolean none = label == ABSENT;
+        return new MatchReading(List.of(
+                new Answer(id + "-J1", none ? null : 2, none ? null : "Backend developer", "The first job.", label),
+                new Answer(id + "-J2", none ? null : 4, none ? null : "Web developer", "The second job.", label)));
+    }
+
     private static MatchGrounding.Result years(String inAd) {
-        return ground(mustHave(EXPERIENCE, inAd), labelled("R1", 2, "Backend developer", SHOWN), JANE);
+        return ground(mustHave(EXPERIENCE, inAd), jobs("R1", SHOWN), JANE);
     }
 
     @ParameterizedTest(name = "\"{0}\" is {1}")
     @CsvSource(delimiter = '|', value = {
             "3 years of experience                 | COVERED",
             "5 years of experience                 | PARTIAL",
-            "6 years of experience                 | PARTIAL",
             "7 years of experience                 | KNOCK_OUT",
-            "2 years, excluding apprenticeships    | COVERED",
-            "3 years, excluding apprenticeships    | PARTIAL",
             "5 ans d'expérience hors apprentissage | KNOCK_OUT",
     })
     void comparesTheYearsWithTheDatesOfTheCv(String inAd, String status) {
@@ -329,12 +335,11 @@ class MatchGroundingTest {
     }
 
     @Test
-    void explainsTheYears() {
-        assertThat(only(years("5 years of experience")).reason())
-                .isEqualTo("The jobs in the CV add up to 3 years. The ad asks for 5 years.");
-        assertThat(only(years("30 months, excluding internships and apprenticeships")).reason())
-                .isEqualTo("The jobs in the CV add up to 2 years, without internships and apprenticeships. "
-                        + "The ad asks for 2 years 6 months.");
+    void explainsTheYearsAndQuotesAJob() {
+        MatchedRequirement requirement = only(years("5 years of experience"));
+
+        assertThat(requirement.reason()).isEqualTo("The jobs in the CV add up to 3 years. The ad asks for 5 years.");
+        assertThat(requirement.cvQuote()).isEqualTo("Backend developer, Example Corp, January 2025 - Present");
     }
 
     @Test
@@ -345,71 +350,68 @@ class MatchGroundingTest {
                 .satisfies(knockout -> assertThat(knockout.ok()).isTrue());
     }
 
-    @ParameterizedTest(name = "\"2019 - 2021\" for {0} is {1}")
-    @CsvSource(delimiter = '|', value = {
-            // from 14 to 36 months
-            "1 year   | COVERED   | The jobs in the CV add up to at least 1 year 2 months.",
-            "2 years  | PARTIAL   | The jobs in the CV add up to at least 1 year 2 months.",
-            "5 years  | TO_CHECK  | The dates of the CV aren't clear enough to count the years.",
-            "7 years  | KNOCK_OUT | The jobs in the CV add up to at most 3 years.",
-    })
-    void neverKnocksOutOnYearsThatTheCvLeavesOpen(String asked, String status, String reason) {
-        CvText cv = CvText.of("Backend developer, Example Corp, 2019 - 2021");
-        CvProfile profile = profile(List.of(job("Backend developer", CvDate.of(2019), CvDate.of(2021))));
-
-        MatchedRequirement requirement = only(MatchGrounding.ground(mustHave(EXPERIENCE, asked + " of experience"),
-                labelled("R1", 1, "Backend developer", SHOWN), cv, profile, NOW));
-
-        assertThat(requirement.status()).hasToString(status);
-        assertThat(requirement.reason()).isEqualTo(reason + " The ad asks for " + asked + ".");
-    }
-
-    @Test
-    void findsAnApprenticeshipInTheNameOfTheEmployerToo() {
-        CvProfile profile = profile(List.of(new Experience(
-                "Developer", "Sample Shop (apprenticeship)", CvDate.of(2024, 1), CvDate.of(2024, 12))));
-
-        var result = ground(mustHave(EXPERIENCE, "1 year, excluding apprenticeships"),
-                labelled("R1", 4, "Developer", SHOWN), profile);
-
-        assertThat(only(result).status()).isEqualTo(KNOCK_OUT);
-    }
-
     @Test
     void doesNotTurnTheWrongKindOfExperienceIntoTheRightOne() {
-        var result = ground(mustHave(EXPERIENCE, "2 years in accounting"), labelled("R1", null, null, ABSENT), JANE);
+        var result = ground(mustHave(EXPERIENCE, "2 years in accounting"), jobs("R1", ABSENT), JANE);
+        String reason = "No job in the CV is of this kind. The ad asks for 2 years.";
 
         assertThat(only(result).status()).isEqualTo(MISSING);
-        assertThat(only(result).reason()).isEqualTo("The model's reason.");
-        // Three years of another job don't settle it.
-        assertThat(result.match().knockouts()).containsExactly(new Knockout(YEARS, null, "The model's reason."));
+        assertThat(only(result).reason()).isEqualTo(reason);
+        // The model can be wrong about them, so it isn't a knock-out.
+        assertThat(result.match().knockouts()).containsExactly(new Knockout(YEARS, null, reason));
     }
 
     @Test
     void trustsTheModelWhenTheAdGivesNoNumber() {
-        assertThat(only(years("significant experience")).status()).isEqualTo(COVERED);
-        assertThat(years("significant experience").match().knockouts()).isEmpty();
+        var result = ground(mustHave(EXPERIENCE, "significant experience"),
+                labelled("R1", 2, "Backend developer", SHOWN), JANE);
+
+        assertThat(only(result).status()).isEqualTo(COVERED);
+        assertThat(result.match().knockouts()).isEmpty();
     }
 
     @Test
     void doesNotKnockOutOnANiceToHave() {
-        var result = ground(niceToHave(EXPERIENCE, "10 years of experience"),
-                labelled("N1", 2, "Backend developer", SHOWN), JANE);
+        var result = ground(niceToHave(EXPERIENCE, "10 years of experience"), jobs("N1", SHOWN), JANE);
 
         assertThat(only(result).status()).isEqualTo(MISSING);
         assertThat(result.match().knockouts()).isEmpty();
     }
 
     @Test
+    void countsTheJobsWithoutProof() {
+        var result = ground(mustHave(EXPERIENCE, "3 years in web development"), new MatchReading(List.of(
+                new Answer("R1-J1", 2, "Backend developer", "It is one.", SHOWN),
+                new Answer("R1-J2", 4, "Webmaster", "It is one.", SHOWN))), JANE);
+
+        assertThat(only(result).status()).isEqualTo(PARTIAL);
+        assertThat(result.unverified()).isEqualTo(1);
+    }
+
+    @Test
+    void onlyUsesTheAnswersAboutTheJobs() {
+        var result = ground(mustHave(EXPERIENCE, "2 years in accounting"), new MatchReading(List.of(
+                new Answer("R1", 2, "An accountant", "It is one.", SHOWN),
+                new Answer("R1-J1", null, null, "A developer.", ABSENT),
+                new Answer("R1-J2", null, null, "A developer.", ABSENT))), JANE);
+
+        assertThat(only(result).status()).isEqualTo(MISSING);
+        assertThat(result.unverified()).isZero();
+    }
+
+    @Test
     void leavesTheYearsToCheckWhenTheCvGivesNoDateToTrust() {
-        CvProfile noJob = profile(List.of());
         CvProfile madeUpYear = profile(List.of(job("Backend developer", CvDate.of(2019, 1), null)));
+        CvProfile noJob = profile(List.of());
 
-        for (CvProfile profile : new CvProfile[] {null, noJob, madeUpYear}) {
-            var result = ground(mustHave(EXPERIENCE, "3 years of experience"),
-                    labelled("R1", 2, "Backend developer", SHOWN), profile);
-
+        // Without a job to count, there is only one question.
+        MatchReading one = labelled("R1", 2, "Backend developer", SHOWN);
+        for (var result : List.of(
+                ground(mustHave(EXPERIENCE, "3 years of experience"), jobs("R1", SHOWN), madeUpYear),
+                ground(mustHave(EXPERIENCE, "3 years of experience"), one, noJob),
+                ground(mustHave(EXPERIENCE, "3 years of experience"), one, null))) {
             assertThat(only(result).status()).isEqualTo(TO_CHECK);
+            assertThat(only(result).cvQuote()).startsWith("Backend developer");
             assertThat(result.match().knockouts()).singleElement()
                     .satisfies(knockout -> assertThat(knockout.ok()).isNull());
         }
@@ -559,6 +561,44 @@ class MatchGroundingTest {
         // The CV could not be read at upload: its levels aren't known.
         assertThat(MatchGrounding.toAsk(posting, CV, null)).extracting(Requirement::id)
                 .containsExactly("R3", "R4", "N1");
+    }
+
+    @Test
+    void asksAboutEachJobWhenTheAdGivesANumberOfYears() {
+        // The title of the ad is "Backend developer": the titles of the jobs settle R3.
+        var posting = posting(List.of(new Requirement("R1", EXPERIENCE, "3 years in web development"),
+                new Requirement("R2", EXPERIENCE, "significant experience"),
+                new Requirement("R3", EXPERIENCE, "3 years of experience")), List.of(), null, null);
+
+        assertThat(MatchGrounding.jobsToAsk(posting, CV, JANE)).extracting(Requirement::id)
+                .containsExactly("R1-J1", "R1-J2");
+        // Their lines stay in the first list too: without them, the other answers changed.
+        assertThat(MatchGrounding.toAsk(posting, CV, JANE)).extracting(Requirement::id)
+                .containsExactly("R1", "R2", "R3");
+
+        // Without a job to count, they are requirements like the others.
+        assertThat(MatchGrounding.jobsToAsk(posting, CV, null)).isEmpty();
+        assertThat(MatchGrounding.toAsk(posting, CV, null)).extracting(Requirement::id)
+                .containsExactly("R1", "R2", "R3");
+    }
+
+    @Test
+    void asksOnlyAboutTheJobsWhenNothingElseIsLeft() {
+        var posting = posting(List.of(new Requirement("R1", EXPERIENCE, "3 years in web development"),
+                new Requirement("R2", TECHNOLOGY, "Kafka")), List.of(), null, null);
+
+        assertThat(MatchGrounding.toAsk(posting, CV, JANE)).isEmpty();
+        assertThat(MatchGrounding.jobsToAsk(posting, CV, JANE)).hasSize(2);
+    }
+
+    @Test
+    void keepsTheListOfTheJobsShort() {
+        CvProfile manyJobs = profile(Collections.nCopies(20,
+                job("Web developer", CvDate.of(2024, 1), CvDate.of(2024, 12))));
+        var posting = posting(List.of(new Requirement("R1", EXPERIENCE, "3 years in web development")),
+                List.of(new Requirement("N1", EXPERIENCE, "2 years in online sales")), null, null);
+
+        assertThat(MatchGrounding.jobsToAsk(posting, CV, manyJobs)).hasSize(30);
     }
 
     // ----- what a CV can't show --------------------------------------------

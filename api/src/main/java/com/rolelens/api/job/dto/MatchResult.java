@@ -24,8 +24,9 @@ public record MatchResult(
     /**
      * Stored in match_report.schema_version; bump when this shape or the rules behind it change.
      * 2: a language that the CV doesn't show is never covered, whatever the model says.
+     * 3: only the jobs of the kind that the ad asks for count towards the years.
      */
-    public static final String SCHEMA_VERSION = "2";
+    public static final String SCHEMA_VERSION = "3";
 
     /**
      * @param id      the id of the requirement in the {@link ExtractedPosting}

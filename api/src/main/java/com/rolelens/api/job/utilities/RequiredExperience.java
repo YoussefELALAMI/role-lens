@@ -6,15 +6,19 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The experience that a sentence of an ad asks for, when it gives a number.
  *
  * @param months          36 for "3 ans", "3+ years" and "3 to 5 years"
+ * @param kind            the words that say years of what: "3 years of Java" in "3 years of Java, ideally with
+ *                        Angular", and "5 years in web development" in "5 years in web development, including
+ *                        2 years of Python"
  * @param internships     whether internships count
  * @param apprenticeships whether apprenticeships count
  */
-public record RequiredExperience(int months, boolean internships, boolean apprenticeships) {
+public record RequiredExperience(int months, String kind, boolean internships, boolean apprenticeships) {
 
     private static final Map<String, Integer> NUMBER_WORDS = Map.ofEntries(
             Map.entry("one", 1), Map.entry("two", 2), Map.entry("three", 3), Map.entry("four", 4),
@@ -43,6 +47,23 @@ public record RequiredExperience(int months, boolean internships, boolean appren
             "\\b(?:hors|exclu\\w*|excepte|sans compter|non compris\\w*"
                     + "|not (?:counting|including|included)|other than|outside)\\b");
 
+    /** "2 ans après les études": what was done during the studies doesn't count, an apprenticeship either. */
+    private static final Pattern AFTER_THE_STUDIES = Pattern.compile(
+            "\\bpost[ -]?(?:etudes?|diplom\\w*|graduation)\\b"
+                    + "|\\b(?:apres|after|since) (?:\\w+ )?(?:etudes|diplome|studies|degree|graduati\\w+)\\b");
+
+    private static final String WISH =
+            "(?:id[ée]alement|de pr[ée]f[ée]rence|si possible|ideally|preferably)";
+
+    /**
+     * What comes after these words is a wish, or something else to know: the years aren't about it. "Ideally" can
+     * also come last: "(in Java ideally)".
+     */
+    private static final Pattern ASIDE = Pattern.compile(
+            "[(,][^(),]*\\b" + WISH + "(?=\\s*(?:[),.;]|$))|\\b(?:" + WISH + "|dont|y compris|including"
+                    + "|(?:avec|with) (?:une?|des?|an?|good|strong|solid))\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
     private static final Set<String> INTERNSHIP = Set.of(
             "stage", "stages", "stagiaire", "intern", "interns", "internship", "internships", "trainee", "traineeship");
     private static final Set<String> APPRENTICESHIP = Set.of(
@@ -62,11 +83,20 @@ public record RequiredExperience(int months, boolean internships, boolean appren
         }
         boolean inMonths = duration.group("unit").toLowerCase(Locale.ROOT).startsWith("mo");
 
-        boolean excludes = EXCLUSION.matcher(Words.plain(text)).find();
+        String plain = Words.plain(text);
+        boolean excludes = EXCLUSION.matcher(plain).find();
+        boolean afterTheStudies = AFTER_THE_STUDIES.matcher(plain).find();
         return Optional.of(new RequiredExperience(
-                inMonths ? count : count * 12,
-                !(excludes && names(text, INTERNSHIP)),
-                !(excludes && names(text, APPRENTICESHIP))));
+                inMonths ? count : count * 12, kindIn(text, duration.end()),
+                !(afterTheStudies || excludes && names(text, INTERNSHIP)),
+                !(afterTheStudies || excludes && names(text, APPRENTICESHIP))));
+    }
+
+    /** Everything up to an aside, or to another number of years. */
+    private static String kindIn(String text, int endOfTheNumber) {
+        int end = Stream.of(ASIDE, DURATION).map(pattern -> pattern.matcher(text))
+                .filter(next -> next.find(endOfTheNumber)).mapToInt(Matcher::start).min().orElse(text.length());
+        return text.substring(0, end);
     }
 
     /** In "3 to 5 years maximum", the limit is the 5: the ad still asks for 3. */

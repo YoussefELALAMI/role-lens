@@ -146,6 +146,34 @@ final class TechnologyNames {
             kind("GitLab", "GitLab CI"),
             kind("Spring", "Spring Boot, Spring MVC, Spring Data, Spring Security, Spring Batch, Spring Cloud"));
 
+    /** More languages that an ad can ask years of. */
+    private static final String MORE_LANGUAGES =
+            "COBOL, ABAP, Perl, Dart, Groovy, Elixir, Erlang, Haskell, Clojure, Fortran, Lua, Delphi, VBA, MATLAB";
+
+    /**
+     * What gives a language away in the lines about a job: nobody works with Django without Python. Only for
+     * the years spent with a language. Everywhere else, a technology counts under its own name.
+     */
+    private static final Map<String, String> SHOWN_BY = Map.ofEntries(
+            Map.entry("Java", "Spring, Spring Boot, Spring MVC, Spring Data, Spring Security, Spring Batch, "
+                    + "Spring Cloud, Hibernate, JPA, Quarkus, Micronaut"),
+            Map.entry("Python", "Django, Flask, FastAPI, PySpark"),
+            Map.entry("JavaScript", "React, React Native, Next.js, Angular, AngularJS, Vue.js, Nuxt, Svelte, Ext JS, "
+                    + "Node.js, NestJS, jQuery"),
+            Map.entry("TypeScript", "Angular, NestJS"),
+            Map.entry("React", "Next.js"),
+            Map.entry("Vue.js", "Nuxt"),
+            Map.entry("Node.js", "NestJS"),
+            Map.entry("PHP", "Symfony, Laravel, WordPress, Drupal, PrestaShop"),
+            Map.entry("C#", ".NET"),
+            Map.entry(".NET", "C#"),
+            Map.entry("Swift", "SwiftUI, UIKit"),
+            Map.entry("Kotlin", "Jetpack Compose"),
+            Map.entry("Dart", "Flutter"));
+
+    /** Years with one of them are worth something for the other. */
+    private static final List<String> CLOSE_LANGUAGES = List.of("Java, Kotlin", "JavaScript, TypeScript", "C, C++");
+
     /** Words around a name: "good knowledge of Java", "CI/CD pipelines", "Apache Kafka". */
     private static final Set<String> ORDINARY_WORDS = Set.of(
             "a", "an", "the", "of", "in", "with", "to", "on", "for", "as", "such", "like", "at", "least", "one",
@@ -201,12 +229,24 @@ final class TechnologyNames {
     private static final Pattern ONE_OF =
             Pattern.compile("\\b(?:ou|or|such as|like|e\\.?g|tel(?:s|les?)? que|comme|par exemple)\\b");
 
+    private static final Pattern OPEN_LIST = Pattern.compile(
+            "\\b(?:equivalente?s?|similar|similaires?|comparable|or (?:any )?other|or another"
+                    + "|ou (?:un |une |d')?autres?|such as|e\\.?g|tel(?:s|les?)? que|par exemple|etc)\\b"
+                    + "|\\b(?:languages?|langages?|frameworks?) (?:like|comme)\\b");
+
     /** "Node.js" and "Node JS" become "Nodejs", one word. */
     private static final Pattern JS_ENDING =
             Pattern.compile("(?<=[\\p{L}\\p{N}])[. ]js\\b", Pattern.CASE_INSENSITIVE);
 
     /** The 21 of "Java 21". */
     private static final Pattern NUMBER = Pattern.compile("\\p{N}+");
+
+    /** ".NET" and "ASP.NET", which would lose their dot and look like "net". */
+    private static final Pattern DOT_NET =
+            Pattern.compile("(?<![\\p{L}\\p{N}])(?:ASP)?\\.NET\\b", Pattern.CASE_INSENSITIVE);
+
+    /** The C of "C'est" isn't the language. */
+    private static final Pattern ELISION = Pattern.compile("(?<![\\p{L}\\p{N}])\\p{L}['’]");
 
     /** The version in "HTML5" and "Python3". Not in "S3" or "H2", where it is the name. */
     private static final Pattern VERSION_ENDING = Pattern.compile("(?<=\\p{L}{3})\\p{N}+$");
@@ -228,6 +268,18 @@ final class TechnologyNames {
                             .filter(name -> !Words.cut(name).stream().allMatch(TechnologyNames::hasCapital)))
             .map(TechnologyNames::nameOf)
             .collect(Collectors.toSet());
+
+    /**
+     * The languages and the frameworks: they tell one developer's job from another. "Docker" and "Scrum" don't,
+     * they are in jobs of every kind.
+     */
+    private static final Set<String> STACK = Stream.concat(Stream.of(LANGUAGES, MORE_LANGUAGES),
+                    SHOWN_BY.entrySet().stream().flatMap(entry -> Stream.of(entry.getKey(), entry.getValue())))
+            .flatMap(names -> split(names).stream()).map(TechnologyNames::nameOf).collect(Collectors.toSet());
+
+    /** The ones that nobody takes for another word: "développement java", but not "react quickly". */
+    private static final Set<String> CLEAR_IN_LOWER_CASE = namesOf(split(
+            "Java, JavaScript, TypeScript, Python, PHP, C#, C++, Kotlin, COBOL, Angular, Symfony, Django"));
 
     /** "Spring Boot" is one name, not two. "Azure DevOps" isn't Azure, and "Spring Cloud" isn't a cloud. */
     private static final Pattern NAMES_OF_SEVERAL_WORDS = namesOfSeveralWords();
@@ -269,6 +321,38 @@ final class TechnologyNames {
 
     private static boolean looksLikeAnUnknownName(String word) {
         return hasCapital(word) && !isKnown(nameOf(word)) && !ORDINARY_WORDS.contains(spelling(word));
+    }
+
+    /**
+     * The languages and the frameworks in what an ad says about a job, in its order. They have a capital letter,
+     * or can't be anything else. "Go" and "Spring" only count beside another one: "Java, Spring", but not
+     * "Go-to-market".
+     */
+    static List<String> stackIn(String inAd) {
+        List<String> words = stackWordsIn(inAd);
+        return words.stream().allMatch(TechnologyNames::isEverydayWord) ? List.of()
+                : words.stream().map(TechnologyNames::nameOf).distinct().toList();
+    }
+
+    /**
+     * The names in a line about a job. For a word like "Go", the capital letter is enough when the ad asks for
+     * it: "Services in Go". But "Spring 2024" doesn't show Java.
+     */
+    static Set<String> inAJob(String cvLine, Collection<String> asked) {
+        return Stream.concat(surelyIn(cvLine).stream(), stackWordsIn(cvLine).stream()
+                        .filter(word -> !isEverydayWord(word) || asked.contains(nameOf(word)))
+                        .map(TechnologyNames::nameOf))
+                .collect(Collectors.toSet());
+    }
+
+    private static List<String> stackWordsIn(String text) {
+        String withDotNet = DOT_NET.matcher(ELISION.matcher(text).replaceAll(" ")).replaceAll("DotNet");
+        return parts(withDotNet).stream().flatMap(TechnologyNames::groups)
+                .filter(words -> words.stream().allMatch(TechnologyNames::hasCapital)
+                        || CLEAR_IN_LOWER_CASE.contains(nameOf(String.join("", words))))
+                .map(words -> String.join("", words))
+                .filter(word -> isStack(nameOf(word)))
+                .toList();
     }
 
     /** "Scrum" or "unit tests and CI/CD". Not "Scrum ceremonies": there is more to understand than the name. */
@@ -399,6 +483,33 @@ final class TechnologyNames {
         return Stream.concat(Stream.of(new Tool(null, name)), toolsOf(name)).toList();
     }
 
+    /** The same for a job: Django shows Python there. */
+    static List<Tool> thatShowInAJob(String name) {
+        Stream<Tool> frameworks = SHOWN_BY.entrySet().stream().filter(entry -> nameOf(entry.getKey()).equals(name))
+                .flatMap(entry -> split(entry.getValue()).stream()).map(tool -> new Tool(tool, nameOf(tool)));
+        return Stream.concat(thatShow(name).stream(), frameworks).toList();
+    }
+
+    /** What is worth something for years with this name: React for Angular, its language, or a close one. */
+    static List<Tool> closeToInAJob(String name) {
+        Stream<String> itsLanguages = SHOWN_BY.entrySet().stream()
+                .filter(entry -> namesOf(split(entry.getValue())).contains(name)).map(Map.Entry::getKey);
+        Stream<String> closeLanguages = CLOSE_LANGUAGES.stream().map(TechnologyNames::split)
+                .filter(languages -> namesOf(languages).contains(name)).flatMap(List::stream);
+        return Stream.concat(sameJobAs(name).stream(),
+                Stream.concat(itsLanguages, closeLanguages).map(tool -> new Tool(tool, nameOf(tool)))).toList();
+    }
+
+    /** Whether it is a language or a framework. */
+    static boolean isStack(String name) {
+        return STACK.contains(name);
+    }
+
+    /** The same for a word as it is written: "JS", "Angular". */
+    static boolean isStackWord(String word) {
+        return isStack(nameOf(word));
+    }
+
     /** The other tools that do the same job: Kafka for RabbitMQ. */
     static List<Tool> sameJobAs(String name) {
         return KINDS.stream()
@@ -423,6 +534,35 @@ final class TechnologyNames {
                 && Stream.of(kind.names(), kind.tools()).flatMap(List::stream).map(TechnologyNames::nameOf)
                 .collect(Collectors.toSet()).containsAll(asked)));
         return examples || choice || ONE_OF.matcher(Words.plain(inAd)).find();
+    }
+
+    /**
+     * Whether a job with these names has all the languages and the frameworks that an ad asks for. One of them
+     * is enough in "Java or Kotlin", and in "C/C++" or "React/Angular", which do the same job. Not in
+     * "3 years or more of Java/Angular".
+     */
+    static boolean isTheWholeStack(String inAd, Collection<String> shown) {
+        List<String> asked = stackIn(inAd);
+        List<MatchResult> names = Words.places(inAd).stream()
+                .filter(word -> hasCapital(word.group()) && isStack(nameOf(word.group()))
+                        || CLEAR_IN_LOWER_CASE.contains(nameOf(word.group()))).toList();
+        String fromFirstToLast = names.isEmpty() ? ""
+                : inAd.substring(names.getFirst().start(), names.getLast().end());
+        if (ONE_OF.matcher(Words.plain(fromFirstToLast)).find()) {
+            return asked.stream().anyMatch(shown::contains);
+        }
+        return asked.stream().allMatch(name -> shown.contains(name)
+                || fromFirstToLast.contains("/") && shown.stream().anyMatch(other -> doTheSameJob(name, other)));
+    }
+
+    private static boolean doTheSameJob(String name, String other) {
+        return Stream.concat(Stream.of(split(LANGUAGES)), KINDS.stream().filter(Kind::sameJob).map(Kind::tools))
+                .anyMatch(tools -> namesOf(tools).containsAll(Set.of(name, other)));
+    }
+
+    /** "Java or an equivalent", "languages such as Java": what the ad names isn't all that counts. */
+    static boolean acceptsOthers(String inAd) {
+        return OPEN_LIST.matcher(Words.plain(inAd)).find();
     }
 
     /** "Monitoring" is a kind. "Java" isn't, although Java EE shows it. */

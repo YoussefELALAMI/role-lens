@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requirements"
+  ],
+  "properties": {
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "line",
+          "words",
+          "reason",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the question, such as Q1"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The number of the line of that job that shows best what the job is; null when the job is another trade"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The few words of that line that show it, copied character for character; null when the job is another trade"
+          },
+          "reason": {
+            "type": "string",
+            "description": "One short sentence in English: the trade of that job, then the trade that the ad asks for"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "shown",
+              "close",
+              "absent"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

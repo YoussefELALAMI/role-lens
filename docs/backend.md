@@ -46,7 +46,7 @@ The code is cut by technical role, not by feature: the classes for ads, CVs and 
 |---|---|---|
 | `controller` | `JobPostingController`, `CvController`, `MatchController` | Turn a request into a call, and a result into a status and a body |
 | `service` | `JobPostingService`, `PostingAnalysisService`, `CvService`, `CvAnalysisService`, `MatchService` | Run the workflows |
-| `service` | `PostingGrounding`, `ProfileGrounding`, `MatchGrounding` | Check what the model answered |
+| `service` | `PostingGrounding`, `ProfileGrounding`, `MatchGrounding`, `YearsOfExperience` | Check what the model answered |
 | `service` | `PostingExtractor`, `ProfileExtractor`, `Matcher`, their Mistral versions, `MistralClient`, `ModelPrompt` | Ask the model |
 | `repository` | `JobPostingRepository`, `CvRepository`, `CvProfileRepository`, `MatchReportRepository` | Read and write rows |
 | `entity` | `JobPosting`, `Cv`, `CvProfileEntity`, `MatchReport` | The Java side of the four tables |
@@ -54,7 +54,7 @@ The code is cut by technical role, not by feature: the classes for ads, CVs and 
 | `dto` | `PostingReading`, `ExtractedPosting`, `CvReading`, `CvProfile`, `CvDate`, `CvAnalysisResult`, `MatchReading`, `MatchResult` | What was read in a text, and what was decided |
 | `enums` | `Source`, `ExtractionStatus`, `RequirementType`, `RemotePolicy`, `MatchStatus`, `KnockoutRule` | Values that can only be one of a list |
 | `utilities` | `CvTextStripper`, `ControlCharacters`, `ContentHasher`, `PostingTitleExtractor` | Prepare a text: take it out of a PDF, clean it, give it a fingerprint and a first title |
-| `utilities` | `Words`, `CvText`, `CvTechnologies`, `TechnologyNames`, `SpokenLanguages` | Find words, technologies and languages in a text |
+| `utilities` | `Words`, `CvText`, `JobLines`, `DeveloperJobs`, `CvTechnologies`, `TechnologyNames`, `SpokenLanguages` | Find words, jobs, technologies and languages in a text |
 | `utilities` | `ExperienceMonths`, `RequiredExperience`, `LanguageLevel`, `FitScore` | Count the months, the years, the levels and the points |
 | `exception` | `ApiExceptionHandler`, `ModelProcessingException` | Errors, and how they leave the API |
 
@@ -332,21 +332,25 @@ sequenceDiagram
         R-->>S: the report
         S-->>C: SavedMatch, isNew = false
     else nothing found
-        S->>G: toAsk(ad, CV text, profile)
+        S->>G: toAsk and jobsToAsk(ad, CV text, profile)
         G-->>S: what the code can't settle
         opt at least one requirement
             S->>M: match(title, requirements, CV text)
             M-->>S: MatchReading
         end
-        S->>G: ground(ad, reading, CV text, profile, month)
+        opt at least one job
+            S->>M: compareJobs(title, questions, CV text)
+            M-->>S: MatchReading
+        end
+        S->>G: ground(ad, all the answers, CV text, profile, month)
         G-->>S: MatchResult
         S->>R: save the report
         S-->>C: SavedMatch, isNew = true
     end
 ```
 
-**How to read it.** `MatchGrounding` is called twice: before the model, to choose what to ask, and after it, to decide. The
-`opt` box is skipped when the code settles everything by itself.
+**How to read it.** `MatchGrounding` is called before the model, to choose what to ask, and after it, to decide. An `opt` box is
+skipped when there is nothing to ask. The second one is about the years: which jobs of the CV are of the kind that the ad asks for.
 
 - **What is compared:** the requirements kept from the ad, with the **text** of the CV. The profile of the CV only gives the
   jobs, for the years, and the languages with their levels.
@@ -354,7 +358,7 @@ sequenceDiagram
   the text of the CV, its jobs and its languages, the prompt, the model, the shape of the report and the month. The skills of
   the profile aren't there, because the match looks for them in the text.
 - **An ad that asks for nothing** has an empty report, without a score.
-- **If the model fails**, nothing is saved and the answer is `503`. Two requests at the same moment share one report, in the same
+- **If the model fails**, in either call, nothing is saved and the answer is `503`. Two requests at the same moment share one report, in the same
   way as for an ad.
 - **If the ad is deleted in the meantime**, the database refuses the report, and the answer is `404`.
 
@@ -423,7 +427,7 @@ Each setting and its default value are in [architecture](architecture.md#configu
 
 ## What the backend doesn't have
 
-- **No background work.** A request waits for the model, up to 62 seconds in the worst case.
+- **No background work.** A request waits for the model, up to 62 seconds in the worst case, and twice that for a match that makes two calls.
 - **No security layer.** Spring Security is not in the project.
 - **No cache**, except the database: an ad already read is not read again, and a match already made is not made again.
 - **No way to delete a CV**, to open an older one, or to list the reports.
@@ -443,6 +447,7 @@ The full list, with what each costs, is in [status](status.md).
 | Which skills are kept, and with which line | `service/ProfileGrounding.java`, then its test |
 | The technologies that the code knows | `utilities/TechnologyNames.java`, then `CvTechnologiesTest` |
 | What counts as covered, or as a knock-out | `service/MatchGrounding.java`, then its test |
+| Which jobs count towards the years | `service/YearsOfExperience.java`, then its test |
 | The weights of the score | `utilities/FitScore.java` |
 | What the model is told | [prompts/](../api/src/main/resources/prompts/), and the version in the extractor |
 | The shape of an error | `exception/ApiExceptionHandler.java` |

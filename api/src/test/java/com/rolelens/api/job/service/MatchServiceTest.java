@@ -5,9 +5,6 @@ import com.rolelens.api.job.dto.CvProfile;
 import com.rolelens.api.job.dto.CvProfile.Experience;
 import com.rolelens.api.job.dto.ExtractedPosting;
 import com.rolelens.api.job.dto.ExtractedPosting.Requirement;
-import com.rolelens.api.job.dto.MatchReading;
-import com.rolelens.api.job.dto.MatchReading.Answer;
-import com.rolelens.api.job.dto.MatchReading.Label;
 import com.rolelens.api.job.entity.Cv;
 import com.rolelens.api.job.entity.CvProfileEntity;
 import com.rolelens.api.job.entity.JobPosting;
@@ -79,8 +76,6 @@ class MatchServiceTest {
         theAdAsksFor(RequirementType.EXPERIENCE, "2 years of experience");
         when(cvs.findFirstByOrderByUploadedAtDesc()).thenReturn(Optional.of(cv));
         when(profiles.findById(CV_ID)).thenReturn(Optional.of(profile));
-        matcher.willReturn(new MatchReading(
-                List.of(new Answer("R1", 2, "Backend developer", "A backend job.", Label.SHOWN))));
     }
 
     private void theAdAsksFor(RequirementType type, String text) {

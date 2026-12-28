@@ -25,6 +25,19 @@ class CvTextTest {
     // ----- the lines -------------------------------------------------------
 
     @Test
+    void looksForAQuoteInTheLinesOfOneJobOnly() {
+        CvText cv = CvText.of("Backend developer\nExample Corp\nJava, Kafka\nCook\nSample Bistro\nPrepared 80 meals a day");
+        JobLines.Place cook = new JobLines.Place(4, 6);
+
+        assertThat(cv.lineWith("80 meals", 6, cook)).contains("Prepared 80 meals a day");
+        // The number of the line can be wrong, not the words.
+        assertThat(cv.lineWith("Cook", 1, cook)).contains("Cook");
+        assertThat(cv.lineWith("80 meals", null, cook)).contains("Prepared 80 meals a day");
+        assertThat(cv.lineWith("Backend developer", 1, cook)).isEmpty();
+        assertThat(cv.lineWith("Java ... Kafka", 3, cook)).isEmpty();
+    }
+
+    @Test
     void numbersTheLinesAndLeavesOutTheEmptyOnes() {
         assertThat(CvText.of("Jane Doe\n\n  Backend   developer \r\nLyon").numbered())
                 .isEqualTo("1: Jane Doe\n2: Backend developer\n3: Lyon");

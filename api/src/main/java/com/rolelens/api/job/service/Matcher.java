@@ -16,7 +16,7 @@ import java.util.List;
  */
 public interface Matcher {
 
-    /** Identifies the prompt, stored in match_report.prompt_version. */
+    /** Identifies the prompts of the two methods below, stored in match_report.prompt_version. */
     String promptVersion();
 
     /** The model that answers, stored in match_report.model. */
@@ -31,4 +31,15 @@ public interface Matcher {
      *                                  an invalid answer after the single retry
      */
     MatchReading match(String jobTitle, List<Requirement> requirements, CvText cv) throws ModelProcessingException;
+
+    /**
+     * Which jobs of the CV are of the kind that the ad asks for. In a call of its own: with the jobs in the
+     * list of the requirements, the model became stricter about everything else.
+     *
+     * @param jobTitle  as above
+     * @param questions a requirement and one job of the CV each, at least one
+     * @return one entry per question
+     * @throws ModelProcessingException as above
+     */
+    MatchReading compareJobs(String jobTitle, List<Requirement> questions, CvText cv) throws ModelProcessingException;
 }

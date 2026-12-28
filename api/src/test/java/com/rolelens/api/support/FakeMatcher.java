@@ -20,10 +20,12 @@ public class FakeMatcher implements Matcher {
     private static final MatchReading NOTHING = new MatchReading(List.of());
 
     private MatchReading next = NOTHING;
+    private MatchReading nextForTheJobs = NOTHING;
     private boolean failing;
     private String promptVersion = PROMPT_VERSION;
     private String lastJobTitle;
     private List<Requirement> lastRequirements;
+    private List<Requirement> lastJobs;
     private CvText lastCv;
     private int calls;
     private Runnable meanwhile = () -> { };
@@ -31,10 +33,12 @@ public class FakeMatcher implements Matcher {
     /** The bean is shared by all the tests of a class: start each one from here. */
     public void reset() {
         next = NOTHING;
+        nextForTheJobs = NOTHING;
         failing = false;
         promptVersion = PROMPT_VERSION;
         lastJobTitle = null;
         lastRequirements = null;
+        lastJobs = null;
         lastCv = null;
         calls = 0;
         meanwhile = () -> { };
@@ -43,6 +47,10 @@ public class FakeMatcher implements Matcher {
     public void willReturn(MatchReading reading) {
         this.next = reading;
         this.failing = false;
+    }
+
+    public void willReturnForTheJobs(MatchReading reading) {
+        this.nextForTheJobs = reading;
     }
 
     public void willFail() {
@@ -64,6 +72,11 @@ public class FakeMatcher implements Matcher {
 
     public List<Requirement> lastRequirements() {
         return lastRequirements;
+    }
+
+    /** The questions about the jobs of the CV, null when there was none. */
+    public List<Requirement> lastJobs() {
+        return lastJobs;
     }
 
     public CvText lastCv() {
@@ -95,5 +108,15 @@ public class FakeMatcher implements Matcher {
             throw new ModelProcessingException("fake model is down");
         }
         return next;
+    }
+
+    @Override
+    public MatchReading compareJobs(String jobTitle, List<Requirement> questions, CvText cv) {
+        calls++;
+        lastJobs = questions;
+        if (failing) {
+            throw new ModelProcessingException("fake model is down");
+        }
+        return nextForTheJobs;
     }
 }

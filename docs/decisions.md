@@ -69,10 +69,10 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Choice.** The browser waits while the model reads.
 - **Why.** For a CV, the first design gives the reason: one call to the model, from a page that stays open. For an ad, it planned an answer at once (`202`) and a job in the
   background, because the ad would come from the popup of an extension, which closes at any click, and because it expected a match to need more calls. The extension doesn't exist yet, and the
-  match needs one call, so everything is answered in the same request.
+  match needs two calls at most, so everything is answered in the same request.
 - **What it gives.** One request, one answer. No queue, no status to ask for again and again, nothing to resume after a restart.
-- **Price.** The person waits, usually a few seconds and at most a minute. The web server must allow it (`proxy_read_timeout 75s`). A report that needs several calls would be too
-  slow for this.
+- **Price.** The person waits, usually a few seconds. The worst case is a match whose two calls both need a second try: two minutes. The web server must allow it
+  (`proxy_read_timeout 130s`). A report that needs many calls would be too slow for this.
 
 ### Saved first, and no transaction around the model
 
@@ -120,13 +120,25 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Instead of:** asking the model how much each one matters, or giving them all the same weight.
 - **Price.** It is a rule of thumb. For some jobs, a language matters less than the main technology.
 
+### Only the jobs of the right kind count
+
+- **Choice.** When an ad asks for a number of years, each job of the CV is compared with it on its own. The names settle it when they can, and the model answers the rest, in a second call.
+- **Why.** All the jobs used to be added up, so two years of Java covered "2 years of Python". On new ads, the change took the statuses that weren't the expected ones from 25 or more out of 108 to 5
+  ([the measure](reading-with-a-model.md#how-often-a-match-is-right)).
+- **Instead of:** the jobs in the same list as the other requirements, in one call, which changed the answers about the others; or a table of trades, like the one of technologies: a first draft was
+  wrong about 28 jobs out of 162, and there are too many ways to name a trade.
+- **Price.** About two seconds more when the second call is needed. And the model still finds it hard to tell close trades apart.
+
 ### Under half of the years is a knock-out
 
-- **Choice.** All the years asked for: covered. Half or more: partly covered. Under half: a knock-out, shown apart from the score.
+- **Choice.** All the years asked for: covered. Half or more: partly covered. Under half: a knock-out, shown apart from the score, but only when all the jobs of the CV together are under half. When
+  there would be enough years with the other jobs, the requirement is missing.
 - **Why.** With 3 years, an ad that asks for 4 is still worth a try: that gap should cost points, not rule the ad out. A knock-out tells people not to apply, so it needs certainty: dates that the CV
-  has, in their most generous reading.
-- **Instead of:** a knock-out as soon as one month is missing, or never.
-- **Price.** Half is a line drawn by hand: 2 years for 4 is partly covered, and 1 year 11 months is a knock-out.
+  has, in their most generous reading. Which jobs are of the right kind is less certain: a job can leave out a language that it used, and the model can be wrong about a trade.
+- **Instead of:** a knock-out as soon as one month is missing, or never; or as soon as the jobs of the right kind are under half: of the 49 knock-outs that this would have added in the trials,
+  12 were open to discussion.
+- **Price.** Half is a line drawn by hand: 2 years for 4 is partly covered, and 1 year 11 months is a knock-out. And three years as a cook don't rule anybody out of a job that asks for three years in
+  accounting: they are only missing.
 
 ### An eval that a person starts
 
@@ -190,7 +202,7 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Choice.** No button: as soon as there are an ad and a CV, the page asks for the report.
 - **Why.** It is what the person came for. The same comparison costs nothing the second time, because the report is saved.
 - **Instead of:** a button "Compare", which was missing at first: the API could compare, and nothing on the page said so.
-- **Price.** One call to the model for each new pair of an ad and a CV, even if nobody reads the report.
+- **Price.** One or two calls to the model for each new pair of an ad and a CV, even if nobody reads the report.
 
 ### One page, React alone, plain CSS
 

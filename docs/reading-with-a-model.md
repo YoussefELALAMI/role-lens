@@ -1,8 +1,8 @@
 # Reading a text with a model
 
 This is the heart of RoleLens: how a pasted job ad or a CV becomes data that the app can trust. The guide starts
-with the idea, then follows one text from the prompt to the database. The numbers come from real runs of the app on
-26 and 27 December 2026, with an invented ad and an invented CV (see the [walkthrough](walkthrough.md)).
+with the idea, then follows one text from the prompt to the database. The numbers come from real runs of the app
+between 26 and 28 December 2026, with an invented ad and an invented CV (see the [walkthrough](walkthrough.md)).
 
 ## The idea
 
@@ -51,7 +51,8 @@ A prompt is the text sent to the model. Here it has two parts:
 
 - **The instructions**, always the same: [posting.system.txt](../api/src/main/resources/prompts/posting.system.txt)
   for ads, [cv-profile.system.txt](../api/src/main/resources/prompts/cv-profile.system.txt) for CVs,
-  [match.system.txt](../api/src/main/resources/prompts/match.system.txt) for a match.
+  [match.system.txt](../api/src/main/resources/prompts/match.system.txt) and
+  [match-jobs.system.txt](../api/src/main/resources/prompts/match-jobs.system.txt) for a match.
 - **The text to read**, between two tags: `<ad>…</ad>` or `<cv>…</cv>`. A match has two texts, each between its own tags.
 
 They are files, not strings in Java, so they can be read and compared like any other text.
@@ -114,7 +115,7 @@ The answer is checked twice:
 
 The records are needed because the schema can't say everything, for example that a job can't end before it starts. They
 also mean that the app doesn't depend on the good behaviour of a service it doesn't control. For a match, `MistralMatcher`
-adds one check of its own: each requirement must be answered once, and no other.
+adds one check of its own: each question must be answered once, and no other.
 
 A wrong answer gets **one** more try. The client adds the list of problems to the conversation ("yearsRequired must be
 less than or equal to 50") and asks for a corrected answer.
@@ -226,7 +227,7 @@ A match is a third reading, with two texts: the requirements kept from the ad, a
 | A language, when both texts give a level | The code | "Fluent English" and `English (C1)` |
 | A language that the CV doesn't show | The code | None |
 | A work permit, a clearance | Nobody: a CV can't show it | None |
-| Years of experience | The code counts. The model only says whether there is a job of that kind | "At least three years of experience in backend development" |
+| A number of years | The code adds up the months. [Which jobs count](#the-years-one-job-at-a-time) comes from the names when they are enough, and from the model when they aren't | "At least three years of experience in backend development" |
 | A technology that the code didn't find | The model can point to another name, and the code checks that name | "RabbitMQ or an equivalent", "Kafka" |
 | Anything else: a degree, something to know | The model | "write automated tests" |
 
@@ -235,6 +236,32 @@ For each requirement it receives, the model gives the number of a line, a few wo
 
 **Why not ask the model for everything?** The first version of the instructions did. It called Node.js covered by a CV that never names it,
 because the CV has Spring Boot, another framework for servers. Two names can be compared in Java, so now they are.
+
+### The years, one job at a time
+
+"Three years of Java" asks for years spent with Java. The first version asked the model one question about the whole CV, then added up all the jobs: two years
+of Java counted as two years of Python. Now
+[YearsOfExperience](../api/src/main/java/com/rolelens/api/job/service/YearsOfExperience.java) looks at each job on its own:
+
+| The ad asks for | Who says whether a job counts |
+|---|---|
+| A language or a framework: "3 years of Java" | The code, when the lines about the job name it or name others. Spring Boot shows Java, and React comes close to Angular |
+| A developer, and nothing more: "3 years in software development" | The code, from the title: "Web developer" counts |
+| Anything else, or a job that names no language | The model, with one question for each job: "in this job: Cook, Sample Bistro (lines 6 to 7)" |
+
+The code finds the lines about a job by itself ([JobLines](../api/src/main/java/com/rolelens/api/job/utilities/JobLines.java)): they start where its title or its
+employer stands near its first year, and end at the next job or the next section. The proof given by the model must be in these lines. Asked about one job, it
+sometimes answers about another: in the trials, every such answer was wrong.
+
+The labels are the same three. The months of a job that is `shown` count. With a job that is only `close`, such as one in Kotlin for years of Java, the requirement can be
+`partial`, never `covered`. The report names the jobs that it left out, so that the person can see a mistake.
+
+**Why a second call?** These questions have instructions of their own, and are only sent when a job is left to ask about. In one list with the other requirements,
+they made the model stricter about everything: 10 statuses out of 254 changed in every run, 8 of them to a lower one. The line about the years also stays in the first list,
+although its answer isn't used. Without it, the other answers changed: with the [example](walkthrough.md#comparing-the-two), the model gave the answer of one requirement to
+the next in 7 runs out of 9.
+
+Without a number, as in "significant experience in Java", there is nothing to add up: it stays one question about the whole CV.
 
 ### What the code decides
 
@@ -262,11 +289,12 @@ It follows seven rules:
    When the ad accepts "an equivalent", it is `covered`, and a tool that the table doesn't know is `to_check`.
 4. **A name counts in a longer requirement too.** When the ad gives a name that the code knows and the CV doesn't have it, the answer of
    the model is worth half at most. In a trial, it took SAFe for Kanban.
-5. **The years come from the dates.** The number is read in the requirement, and hidden from the model, which miscounted. The months are
-   those of the jobs in the CV, once each. Their years must be written there, and a job without an end only counts when the CV says something
-   like "present". All the years: `covered`. Half or more: `partial`. Under half: `knock_out`. When a CV says "2019 – 2021" without months, a
-   knock-out needs the most generous reading, and `covered` the most careful one. If the ad leaves out internships or apprenticeships, the
-   code does too.
+5. **The years come from the dates of the jobs that count.** The number is read in the requirement, and hidden from the model, which
+   miscounted. Each month counts once. The years of a job must be written in the CV, and a job without an end only counts when the CV says
+   something like "present". All the years: `covered`. Half or more: `partial`. Under half: `missing`, because a job can leave out a
+   language that it used, and the model can be wrong about a trade. It is a `knock_out` only when all the jobs of the CV together are under half. When a CV says "2019 – 2021" without months, a knock-out
+   needs the most generous reading, and `covered` the most careful one. If the ad leaves out internships or apprenticeships, or only counts
+   the years after the studies, the code does too.
 6. **A CV shows a language when it names it, or is written in it.** The model isn't asked about the others: in a trial, it found German in
    "English (C1)". A required language is then a `knock_out` if the CV lists its languages, and `to_check` if it lists none. One language out
    of two is `partial`. When both texts give a level, the code compares them: B2 is `partial` for "fluent".
@@ -304,6 +332,22 @@ with the rules, and no second person has checked them. Where two statuses could 
   Of the technologies, 5 statuses out of 477 were not the expected one at first sight, and none with today's rules.
 - **No knock-out was wrong or missed** in these runs.
 
+**The years were measured again** on 28 December 2026, when their rule changed: 27 requirements that give a number, in 26 real ads never seen before, each
+compared with 4 CVs. Which jobs should count was written down before the runs, in the same way as above.
+
+| | Statuses | Not the expected one | Wrong knock-outs |
+|---|---|---|---|
+| The rule before, in two runs | 108 each time | 31 and 25 | 0 |
+| The new rule, at first sight | 108 | 5 | 2 |
+| The same ads, after correcting what they showed | 108 | 2 | 0 |
+
+- **Only the second line says how it does on a new ad.** Its two knock-outs came from one sentence, where "ideally" stood after the name of the language. Since then, a CV
+  that doesn't name the language is no longer ruled out for that reason.
+- **The gain depends on the CV.** It comes from the people who changed trades. For an invented teacher who became a developer, 15 and 19 statuses out of 27 were right with the old rule, and
+  25 with the new one at first sight. When all the jobs of a CV are of the kind asked for, the two rules say the same.
+- **At first sight, the model put the wrong label on about one job in six**, most often one step away, such as `close` for a back-end developer when the ad asks for a data engineer.
+  That is why a knock-out never rests on it. The code settles one job in three by itself.
+
 These numbers are about one requirement at a time. Whether a person agrees with a whole report is another question, and [the eval](testing.md#the-eval)
 is there to answer it.
 
@@ -315,12 +359,13 @@ is there to answer it.
 - **A name that isn't in the table.** Another tool that does the same job is then `missing`, not `partial`, and a CV that only says
   "Agile" can get nothing for "Scrum".
 - **A name with two meanings.** Someone who worked for Oracle has "Oracle" in the CV, and it counts as the database.
-- **In which job the years were spent.** The model says whether the kind of job fits, then all the jobs are added up.
+- **Whether a job is of the kind asked for**, when the names don't settle it. The model finds it hard to tell close trades apart. The report
+  names the jobs that it left out, not the ones that it only counted as close.
 - **A job that was missed.** The jobs come from the reading of the CV at upload. If the model left one out, the total is too low, and it can
   rule someone out.
 - **Two requirements that say the same thing.** Each one counts in the score.
 - **An answer under the wrong number.** The model can write about one requirement and give the number of another. It was seen twice in
-  about 1,300 answers.
+  about 1,300 answers, but one line more or less in a short list can be enough to cause it.
 
 ## Versions
 
@@ -328,8 +373,8 @@ A better prompt gives other results, so each stored result says how it was made:
 
 | Column | Value today | Raise it when |
 |---|---|---|
-| `prompt_version` | `posting-v1`, `cv-profile-v4`, `match-v1` | The instructions change |
-| `schema_version` | `1` for ads, `2` for CVs and matches | The stored shape changes. For a match, also the rules behind it |
+| `prompt_version` | `posting-v1`, `cv-profile-v4`, `match-v2` | The instructions change. The two prompts of a match share one version |
+| `schema_version` | `1` for ads, `2` for CVs, `3` for matches | The stored shape changes. For a match, also the rules behind it |
 
 When an ad is pasted again with an older version, `PostingAnalysisService.needsReading` says so and it is read again. A CV is read again at
 every upload. When its last reading used an older prompt, the API says that it is `outdated`, and the page asks for the file again: the PDF isn't
@@ -352,7 +397,7 @@ What remains possible: a hidden sentence could still change a label, or make the
 
 ## How steady, and how long
 
-Measured with the real model on one computer, on 26 and 27 December 2026. Take these numbers as an order of magnitude:
+Measured with the real model on one computer, between 26 and 28 December 2026. Take these numbers as an order of magnitude:
 
 | Text | Tokens sent | Tokens received | Time of the whole request |
 |---|---|---|---|
@@ -360,11 +405,11 @@ Measured with the real model on one computer, on 26 and 27 December 2026. Take t
 | Example CV, 643 characters | 650 | 240 to 265 | 2.9 to 11.1 s, in seven runs |
 | An article, refused | 1,297 | 44 | 0.7 s |
 | The same ad again | none | none | 0.01 to 0.02 s |
-| The example ad compared with the example CV | 1,289 | 169 to 174 | 1.9 to 3.6 s, in nine runs |
-| The same comparison again | none | none | 0.02 to 0.04 s |
+| The example ad compared with the example CV, in two calls | 1,289 and 1,125 | 169 to 174, and 98 to 113 | 3.0 to 8.2 s, in nine runs |
+| The same comparison again | none | none | 0.02 s |
 
-Real ads and longer CVs take more: a match then sent from 1,300 to 2,500 tokens and received from 56 to 611. Through the app, 18 of
-them took from 1.5 to 5.7 seconds, and half of them less than 2.5. When many were sent at the same time, one call took 22 seconds.
+Real ads and longer CVs take more: the first call of a match then sent from 1,300 to 2,700 tokens and received from 91 to 1,282. The second one, about the jobs, was
+needed in 74 comparisons out of 108. In a trial with four calls at the same time, half of the first calls took less than 4.6 seconds, and half of the second ones less than 1.9.
 
 A token is a piece of word: the unit in which models read, write and are paid. Most of what is sent is the instructions, not
 the text.
@@ -409,6 +454,7 @@ and has a test.
 | What may it answer? | [PostingReading.java](../api/src/main/java/com/rolelens/api/job/dto/PostingReading.java), [CvReading.java](../api/src/main/java/com/rolelens/api/job/dto/CvReading.java), [MatchReading.java](../api/src/main/java/com/rolelens/api/job/dto/MatchReading.java) |
 | What is kept? | [PostingGrounding.java](../api/src/main/java/com/rolelens/api/job/service/PostingGrounding.java), [ProfileGrounding.java](../api/src/main/java/com/rolelens/api/job/service/ProfileGrounding.java), [MatchGrounding.java](../api/src/main/java/com/rolelens/api/job/service/MatchGrounding.java) |
 | Which technologies does the code know? Which are the same, or do the same job? | [TechnologyNames.java](../api/src/main/java/com/rolelens/api/job/utilities/TechnologyNames.java) |
-| Which cases are tested? | [PostingGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/PostingGroundingTest.java), [ProfileGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/ProfileGroundingTest.java), [MatchGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/MatchGroundingTest.java) |
+| Which jobs count towards the years? | [YearsOfExperience.java](../api/src/main/java/com/rolelens/api/job/service/YearsOfExperience.java), [DeveloperJobs.java](../api/src/main/java/com/rolelens/api/job/utilities/DeveloperJobs.java) for the titles |
+| Which cases are tested? | [PostingGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/PostingGroundingTest.java), [ProfileGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/ProfileGroundingTest.java), [MatchGroundingTest.java](../api/src/test/java/com/rolelens/api/job/service/MatchGroundingTest.java), [YearsOfExperienceTest.java](../api/src/test/java/com/rolelens/api/job/service/YearsOfExperienceTest.java) |
 
 Why Mistral, why a strict schema and what else was possible: [decisions](decisions.md).

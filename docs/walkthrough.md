@@ -1,7 +1,7 @@
 # Walkthrough: one ad and one CV
 
 This page follows one job ad through the whole application, then one CV, then the comparison of the two. Everything shown here is real output: the app
-ran with the real model on 26 and 27 December 2026. The ad, the company and the person are invented.
+ran with the real model between 26 and 28 December 2026. The ad, the company and the person are invented.
 
 It is the best page to start with. Each step links to the file that does the work.
 
@@ -250,9 +250,24 @@ It receives the four other requirements, and the CV with a number in front of ea
 
 "Three years" became "N years" on purpose. In the trials the model counted the years itself, and wrong. Java does it.
 
-### 3. The code decides
+### 3. The jobs, one by one
 
-The words copied by the model are in the CV, so they count. The two jobs add up to 7 years and 4 months, and the ad asks for 3 years.
+`R1` asks for a number of years, so what matters is which jobs were spent in backend development. It names no language that the code could look for. The model gets a second list, with
+one question for each job:
+
+| Job | Line | Words it copied | Its sentence | Label |
+|---|---|---|---|---|
+| Backend developer, Acme Books (lines 5 to 8) | 5 | Backend developer, Acme Books | Backend developer with Java and Spring Boot; a backend developer is asked for. | `shown` |
+| Junior developer, Example Studio (lines 9 to 11) | 9 | Junior developer, Example Studio | Junior developer in PHP and JavaScript; a backend developer is asked for. | `absent` |
+
+The second label is open to discussion, because PHP runs on servers too: in two runs out of nine, this job was `close`. Here it changes nothing, since the first job is enough. And the report
+names the job that it didn't count.
+
+From now on, these two answers replace the first one about `R1`.
+
+### 4. The code decides
+
+The words copied by the model are in the CV, in the lines of the right job, so they count. The first job makes 4 years and 10 months, and the ad asks for 3 years.
 
 | Requirement | Status | Points | Line of the CV |
 |---|---|---|---|
@@ -270,20 +285,21 @@ The words copied by the model are in the CV, so they count. The two jobs add up 
 The report ends with the hard conditions. The years and the language are met. The place is left to the person: "The job is in Nantes, partly remote."
 
 ```text
-MATCH attempt=1 outcome=RESPONDED model=mistral-small-2603 inputTokens=1289 outputTokens=174 latencyMs=1845
+MATCH attempt=1 outcome=RESPONDED model=mistral-small-2603 inputTokens=1289 outputTokens=172 latencyMs=1660
+MATCH_JOBS attempt=1 outcome=RESPONDED model=mistral-small-2603 inputTokens=1125 outputTokens=108 latencyMs=1704
 GROUND_MATCH covered=6 partial=0 missing=2 knockOuts=0 toCheck=0 unverified=0
 ```
 
-The whole request took 1.9 seconds. Eight more runs took from 2.0 to 3.6 seconds and gave the same statuses and the same score.
+The whole request took 3.4 seconds. Eight more runs took from 3.0 to 8.2 seconds and gave the same statuses and the same score.
 
-### 4. The page shows the report
+### 5. The page shows the report
 
 [MatchPanel](../web/src/components/MatchPanel.tsx) starts with the problems: RabbitMQ is missing. The six covered requirements come next, each with its line of the CV, then
 Kafka, which is only a plus, and the place to check. A click on a line brings it on screen in the CV, in a frame.
 
-### 5. The same comparison again
+### 6. The same comparison again
 
-Nothing has changed, so the answer is the saved report: `200`, in 39 milliseconds, without any call to the model. A new CV, a new prompt or a new month would
+Nothing has changed, so the answer is the saved report: `200`, in 22 milliseconds, without any call to the model. A new CV, a new prompt or a new month would
 give a new report.
 
 How the code and the model share the work, and how often they are right: [comparing an ad with a CV](reading-with-a-model.md#comparing-an-ad-with-a-cv).

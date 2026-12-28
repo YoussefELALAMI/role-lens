@@ -1,11 +1,16 @@
 package com.rolelens.api.job.utilities;
 
+import com.rolelens.api.job.dto.MatchReading.Label;
 import com.rolelens.api.job.utilities.TechnologyNames.Tool;
 
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /** The technologies that a CV names, to look for the ones that an ad asks for. */
@@ -17,8 +22,12 @@ public final class CvTechnologies {
     private final List<Set<String>> names;
 
     CvTechnologies(List<String> lines) {
+        this(lines, TechnologyNames::surelyIn);
+    }
+
+    private CvTechnologies(List<String> lines, Function<String, Set<String>> namesIn) {
         this.lines = lines;
-        this.names = lines.stream().map(TechnologyNames::surelyIn).toList();
+        this.names = lines.stream().map(namesIn).toList();
     }
 
     /**
@@ -91,6 +100,60 @@ public final class CvTechnologies {
         return Optional.of(new Found(bestLineWith(shown), shown.getFirst().label(), everything));
     }
 
+    /** Whether the years that an ad asks for are about a language or a framework: "3 years of Java". */
+    public static boolean asksForAStack(String inAd) {
+        return !TechnologyNames.stackIn(inAd).isEmpty();
+    }
+
+    /** What the lines show of the languages and the frameworks of an ad. The line is null when it is nothing. */
+    public record Stack(Label label, String line) {
+    }
+
+    /**
+     * Compares the languages and the frameworks that some lines name with the ones that the ad asks years of. A
+     * part of them, or another framework that does the same job, comes close. Empty when the names don't settle
+     * it: the ad or the lines give none, the ad accepts others, or a word could mean something else.
+     *
+     * @param lines the ones about a job, or the whole CV
+     */
+    public static Optional<Stack> compareStack(String inAd, List<String> lines) {
+        List<String> asked = TechnologyNames.stackIn(inAd);
+        if (asked.isEmpty()) {
+            return Optional.empty();
+        }
+        return new CvTechnologies(lines, line -> TechnologyNames.inAJob(line, asked)).labelFor(asked, inAd);
+    }
+
+    private Optional<Stack> labelFor(List<String> asked, String inAd) {
+        Map<String, Tool> shown = new LinkedHashMap<>();
+        asked.forEach(name -> firstNamed(TechnologyNames.thatShowInAJob(name))
+                .ifPresent(tool -> shown.put(name, tool)));
+        if (!shown.isEmpty()) {
+            boolean isAll = TechnologyNames.isTheWholeStack(inAd, shown.keySet());
+            return Optional.of(new Stack(isAll ? Label.SHOWN : Label.CLOSE, bestLineWith(shown.values())));
+        }
+        boolean isUnclear = lines.stream().map(TechnologyNames::anywhereIn)
+                .anyMatch(words -> asked.stream().anyMatch(words::contains));
+        if (isUnclear || TechnologyNames.acceptsOthers(inAd)) {
+            return Optional.empty();
+        }
+        Tool close = asked.stream().flatMap(name -> firstNamed(TechnologyNames.closeToInAJob(name)).stream())
+                .findFirst().orElse(null);
+        if (close != null) {
+            return Optional.of(new Stack(Label.CLOSE, bestLineWith(List.of(close))));
+        }
+        boolean namesOthers = names.stream().flatMap(Set::stream).anyMatch(TechnologyNames::isStack);
+        return namesOthers ? Optional.of(new Stack(Label.ABSENT, null)) : Optional.empty();
+    }
+
+    /** The same for the few words that the model quotes, which can name it without a capital letter. */
+    public static boolean showsTheStack(String inAd, String quoted) {
+        Set<String> names = TechnologyNames.anywhereIn(quoted);
+        return TechnologyNames.isTheWholeStack(inAd, TechnologyNames.stackIn(inAd).stream()
+                .filter(name -> TechnologyNames.thatShowInAJob(name).stream().anyMatch(tool -> names.contains(tool.name())))
+                .toList());
+    }
+
     /** Looks for another tool that does the same job: Kafka when the ad asks for RabbitMQ. */
     public Optional<Found> findSimilar(String inAd) {
         return TechnologyNames.askedIn(inAd).stream()
@@ -124,7 +187,7 @@ public final class CvTechnologies {
      * The line that names the most of these tools. Then a sentence rather than a list, because it shows
      * the tool in use.
      */
-    private String bestLineWith(List<Tool> tools) {
+    private String bestLineWith(Collection<Tool> tools) {
         Comparator<Integer> mostTools = Comparator.comparingLong(line ->
                 tools.stream().filter(tool -> names.get(line).contains(tool.name())).count());
         Comparator<Integer> mostOrdinaryWords = Comparator.comparingLong(line -> ordinaryWordsIn(lines.get(line)));

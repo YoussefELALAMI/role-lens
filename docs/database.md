@@ -185,7 +185,7 @@ The code checks everything before it saves, and the tables check again. A mistak
 
 ## When a row is written
 
-There is no `@Transactional` around the whole work, because the model can take a minute. Each `save` is a short transaction of its own:
+There is no `@Transactional` around the whole work, because the model can take a minute, or two for a match. Each `save` is a short transaction of its own:
 
 | Request | First write | Second write, after the model |
 |---|---|---|

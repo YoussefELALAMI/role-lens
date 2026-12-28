@@ -92,6 +92,37 @@ class RequiredExperienceTest {
         assertThat(required.counts("Développeur (alternance)")).isTrue();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "3 ans post-études", "3 ans post-diplôme", "3 years post-graduation",
+            "3 ans après vos études", "3 years of experience after graduating",
+    })
+    void leavesOutWhatWasDoneDuringTheStudies(String text) {
+        assertThat(required(text).counts("Software Engineer Intern")).isFalse();
+        assertThat(required(text).counts("Développeur (alternance)")).isFalse();
+        assertThat(required(text).counts("Software Engineer")).isTrue();
+    }
+
+    @ParameterizedTest(name = "\"{0}\" is about \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+            "3 ans en Java, idéalement avec Angular             | 3 ans en Java,",
+            "3 years of Java, preferably with some Kotlin       | 3 years of Java,",
+            "5 years in web development, including 2 with React | 5 years in web development,",
+            "5 ans en développement dont 2 ans en Python        | 5 ans en développement",
+            "5 years of experience with a good level of Python  | 5 years of experience",
+            "Java (4 ans), Angular (2 ans)                      | Java (4 ans), Angular (",
+            // the wish can come last
+            "4 years in mobile development (in Kotlin ideally)  | 4 years in mobile development",
+            "3 ans en développement, en Python de préférence.   | 3 ans en développement",
+            "4 years of Java, Kotlin preferably, in a bank      | 4 years of Java",
+            // all of it
+            "Développement Java : 3 ans minimum                 | Développement Java : 3 ans minimum",
+            "3 years with Java and Spring                       | 3 years with Java and Spring",
+    })
+    void knowsWhatTheYearsAreAbout(String text, String kind) {
+        assertThat(required(text).kind()).startsWith(kind).hasSizeLessThanOrEqualTo(kind.length() + 1);
+    }
+
     @ParameterizedTest(name = "\"{0}\" is sent as \"{1}\"")
     @CsvSource(delimiter = '|', value = {
             "at least 6 years in retail banking       | at least N years in retail banking",
