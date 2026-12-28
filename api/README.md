@@ -72,6 +72,8 @@ src/main/resources/
   db/migration/   the tables, one SQL file per change
   prompts/        the instructions and the JSON schemas sent to the model
 src/test/java/    the tests, and support/ with the fake models and the PDF maker
+src/test/resources/
+  eval-example/   two invented ads and a CV, to try the eval
 ```
 
 The classes to read first are `JobPostingService`, then `PostingAnalysisService`, `MistralClient` and `PostingGrounding`: together they are the whole path of an ad.
@@ -84,6 +86,8 @@ For a match, read `MatchService`, then `MatchGrounding`.
 ```
 
 Docker must be running, because the tests start their own PostgreSQL. Leave `MISTRAL_API_KEY` unset in that terminal. More in [testing](../docs/testing.md).
+
+`./mvnw test -Peval` does something else: it compares the reports of the real model with your own verdicts, and costs money. See [the eval](../docs/testing.md#the-eval).
 
 ## Learn more
 

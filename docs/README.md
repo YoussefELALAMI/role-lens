@@ -32,6 +32,9 @@ Read the first three in this order. Then open the others when you need them.
 | **Covered**, **partial**, **missing** | The CV shows the requirement, a part of it, or nothing about it |
 | **Knock-out** | A condition of the ad that the CV clearly doesn't meet. Shown apart from the score |
 | **Fit score** | How much of the ad the CV shows, from 0 to 100. Not a chance of being hired |
+| **Eval** | A run that compares the reports with the verdicts of a person, with the real model |
+| **Verdict** | A whole report in one word: strong, partial or weak. Only in the eval, not on the page |
+| **Gap** | In the eval: a must-have that the CV doesn't show |
 | **Model** | The language model of Mistral that reads the texts |
 | **Prompt** | The instructions and the text sent to the model |
 | **Schema** | Of an answer: the JSON shape that the model must follow. Of the database: its tables |

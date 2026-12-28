@@ -128,6 +128,15 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Instead of:** a knock-out as soon as one month is missing, or never.
 - **Price.** Half is a line drawn by hand: 2 years for 4 is partly covered, and 1 year 11 months is a knock-out.
 
+### An eval that a person starts
+
+- **Choice.** A person judges real ads, in files that git ignores. Then one command makes the reports with the real model, and compares. It is a JUnit test with the tag `eval`, left out of
+  the normal build ([testing](testing.md#the-eval)).
+- **Why.** The other tests replace the model, so they can't say whether its reports are right. As a test of the API, the eval goes through the same services as the app.
+- **Instead of:** a run at each push, which would cost money every time, and could change its result without any change in the code; or an expected status for each requirement, which shows
+  more precisely what is wrong, but takes much longer to write.
+- **Price.** It runs only when somebody thinks of it. And a report has a score, not a verdict, so a rule must turn one into the other, with limits drawn by hand.
+
 ## The data
 
 ### PDFBox extracts the text of the CV

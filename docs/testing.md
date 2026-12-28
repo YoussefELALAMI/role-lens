@@ -1,14 +1,15 @@
 # Testing
 
-RoleLens has 894 automated tests: 670 for the API and 224 for the page. This guide explains what each kind of test proves, whether the
-project uses BDD, how the language model is replaced, and what nothing tests yet.
+RoleLens has 924 automated tests: 700 for the API and 224 for the page. This guide explains what each kind of test proves, whether the
+project uses BDD, how the language model is replaced, and what nothing tests yet. Apart from them, [an eval](#the-eval) compares the match reports
+with the verdicts of a person.
 
 ## The three kinds of tests
 
 | | Unit tests of the API | Integration tests of the API | Tests of the page |
 |---|---|---|---|
 | **Question** | Is this class right? | Do the parts work together, from the HTTP request to the row? | Does the page do what the person expects? |
-| **Number** | 597 | 73 | 224 |
+| **Number** | 627 | 73 | 224 |
 | **Names** | `…Test`, `…Tests` | `…IT` | `*.test.ts`, `*.test.tsx` |
 | **What is real** | One class, or a few | Spring, the controllers, the services, PostgreSQL | The React components |
 | **What is replaced** | Repositories, model | The model | The network calls |
@@ -100,7 +101,7 @@ start: its rules are about job ads, not about code.
 
 ## How the model is replaced
 
-No test calls Mistral. A real call is slow, costs money, and can answer differently each time, so a test could fail without any mistake in the
+None of these tests calls Mistral. A real call is slow, costs money, and can answer differently each time, so a test could fail without any mistake in the
 code. The model is replaced at two places:
 
 ```mermaid
@@ -179,6 +180,7 @@ limit on the size of an upload, is therefore not tested.
 | Finding a name, a date or a quote in a CV | `CvTechnologiesTest` (214), `CvTextTest` (48) | Other spellings, other names, kinds of tools, words that only look like a name, quotes over two lines, ways to write a month | A name that the table doesn't have |
 | Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (7), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | Status `429`, no answer in time, an answer that isn't JSON |
 | The shape of answers | One test in each of these three `Mistral…Test` classes, with `SchemaAssertions` | The schema files and the Java records have the same fields | |
+| Comparing the reports with the verdicts of a person: [the eval](#the-eval) | `VerdictTest` (12), `EvalResultTest` (13), `EvalRunTest` (5) | The limits of each verdict, a gap found from a few words of the ad, the totals, the files of the example | Whether the reports are right: that is what a run of the eval shows |
 | Errors | `ApiExceptionHandlerTest` (3) | An unexpected error says nothing about the inside | |
 | Small functions | `ContentHasherTest` (5), `ControlCharactersTest` (3), `PostingTitleExtractorTest` (7) | Their edge cases | |
 | Starting | `ApiApplicationTests` (1) | The application starts and the entities match the tables | |
@@ -202,12 +204,90 @@ state: `is-selected` on a mark, `is-dragging` on the drop zone. One test refuses
 
 ### Nothing tests these
 
-- **How well the model reads.** Every test gives it its answer. A worse prompt would pass all of them. This was measured once, by other means:
+- **How well the model reads.** Every test gives it its answer. A worse prompt would pass all of them. [The eval](#the-eval) looks at whole reports, when
+  somebody starts it, and has no result on real ads yet. The details were measured once, by other means:
   [how many skills are found](reading-with-a-model.md#how-many-skills-are-found) and
   [how often a match is right](reading-with-a-model.md#how-often-a-match-is-right).
 - **The look.** jsdom has no layout: a broken style passes.
 - **The page and the API together**, and the Docker images with the nginx rules.
 - **Coverage.** No tool measures it, so this page gives no percentage.
+
+## The eval
+
+The tests say that the code works. The eval asks something else: **does a person agree with the reports?** The person judges some ads first. The
+eval then makes a report for each of them, with the real model, and compares the two.
+
+```bash
+cd api
+./mvnw test -Peval                                                  # your own ads
+./mvnw test -Peval "-Deval.data=src/test/resources/eval-example"    # two invented ads, to try it
+```
+
+It needs Docker, and takes the key from the `.env` file at the root. It costs money: about two calls to the model for each ad, and one for the CV. That is
+why it never runs with the other tests, nor at a push. For the two invented ads, it prints this:
+
+```text
+Ad                         You      RoleLens  Score  Your gaps  Other gaps
+acme-parcels               strong   strong       80  1 of 1     0
+example-trucks             weak     weak          0  5 of 5     0
+
+Same verdict: 2 of 2
+  ads used to write the prompts: 1 of 1
+  new ads: 1 of 1
+Your gaps, found by RoleLens: 6 of 6
+Other gaps, that you didn't list: 0
+```
+
+**How to read it.** A gap is a must-have that the CV doesn't show. "Your gaps" counts the ones you listed that the report points at too, and "Other
+gaps" the ones that only the report has. When the two verdicts differ, the line ends with `<- another verdict`.
+
+### Your own ads
+
+They go in a folder named `eval-data`, beside `api`. Git ignores it, because real ads and a real CV must never enter this public repository. It has the
+same files as [the example](../api/src/test/resources/eval-example/):
+
+| File | What it holds |
+|---|---|
+| `ads/acme-parcels.txt` | The text of one ad, as you would paste it. One file for each ad |
+| `offers.json` | What you think of each ad |
+| `cv.txt` | The text of your CV. It is sent to the model, so leave out your name and your contact details |
+| `reports/` | Written by the eval: everything the reports say, the differences first |
+
+An ad in `offers.json`:
+
+```json
+{"id": "acme-parcels", "name": "Backend Developer, Java, at Acme Parcels", "verdict": "strong", "missing": ["RabbitMQ"], "seen": true}
+```
+
+| Field | What to write |
+|---|---|
+| `verdict` | How well the CV fits what the ad asks for: `strong`, `partial` or `weak`. `null` until you have judged the ad |
+| `missing` | The gaps, each in a few words of the ad, but never the place. `[]` when there are none, `null` when you didn't look for them |
+| `seen` | `true` when a prompt or a rule was written with this ad in view |
+
+Four rules keep the result honest:
+
+- **You judge first.** An ad without a verdict is left out, so that its report can't change your mind.
+- **You answer the same question as RoleLens:** does this CV show what this ad asks for? Leave out the place, the salary and whether you would like
+  the job. RoleLens doesn't judge them, and it always leaves the place to you.
+- **New ads are counted apart.** A prompt does better on the ads it was written with. As soon as an ad makes you change something, its `seen` becomes
+  `true`.
+- **Another verdict isn't a failure.** It is what the eval is there to show. The build only fails when an ad could not be compared.
+
+The model isn't steady, so the same run can end with one ad more or less. A difference that small proves nothing.
+
+### The verdict of a report
+
+A report has a score, not a verdict. [Verdict](../api/src/test/java/com/rolelens/api/job/service/Verdict.java) gives it one:
+
+| Verdict | When |
+|---|---|
+| `weak` | A hard condition isn't met, or the score is under 50 |
+| `strong` | The score is 75 or more, and the CV shows all the years that a must-have asks for |
+| `partial` | Everything in between |
+
+The limits were chosen before the first run, and no real verdict has confirmed them yet. This is why the rule is with the tests, and the page shows a
+score only.
 
 ## Running the tests
 
@@ -234,7 +314,7 @@ On Windows, use `.\mvnw.cmd`, and in PowerShell put quotes around each `-D` opti
 `"-Dit.test=CvProfileIT"`. The reports are in `api/target/surefire-reports` and `api/target/failsafe-reports`.
 
 > **Don't set `MISTRAL_API_KEY` in the terminal where you run the API tests.** `CvControllerIT` uses the real extractor and counts on the missing
-> key. With a key, it would call Mistral, and its test on a CV without a profile could fail.
+> key. With a key, it would call Mistral, and its test on a CV without a profile could fail. The eval doesn't need it there: it reads `.env`.
 
 ## Continuous integration
 

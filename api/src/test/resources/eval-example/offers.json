@@ -1,0 +1,4 @@
+[
+  {"id": "acme-parcels", "name": "Backend Developer, Java, at Acme Parcels", "verdict": "strong", "missing": ["RabbitMQ"], "seen": true},
+  {"id": "example-trucks", "name": "Senior Data Engineer at Example Trucks", "verdict": "weak", "missing": ["ten years", "Spark", "Airflow", "German", "data warehouse"], "seen": false}
+]

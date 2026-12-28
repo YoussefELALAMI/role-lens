@@ -1,6 +1,6 @@
 # Status
 
-What works, what is half done, what doesn't exist, and what is fragile. Written on 27 December 2026 from the code itself, after running the app and its tests.
+What works, what is half done, what doesn't exist, and what is fragile. Written on 27 December 2026 from the code itself, after running the app and its tests, and updated on 28 December 2026.
 
 **In one sentence:** RoleLens reads a job ad and a CV, shows what it found in their own words, and says what the CV covers, with a score and the line that proves it.
 
@@ -15,20 +15,20 @@ code, even if a folder, a column or a constant is waiting for it.
 | Reading a CV | Done | `CvService`, `CvAnalysisService`, `ProfileGrounding`, `useCv.ts` | Check jobs, years, education and languages as soon as they are read |
 | Showing a result | Done | `App.tsx`, `marks.ts`, `MarkedText.tsx` | Give a result an address: reloading the page goes back to the start |
 | Saved ads | Done | `JobPostingService`, `SavedAds.tsx`: list, open, delete | |
-| Match between an ad and a CV, and its score | Done | `MatchService`, `MistralMatcher`, `MatchGrounding`, `FitScore`, `useMatch.ts`, `MatchPanel.tsx` | Fewer lines that only come close: see [Known problems](#known-problems) |
+| Match between an ad and a CV, and its score | Done | `MatchService`, `MistralMatcher`, `MatchGrounding`, `FitScore`, `useMatch.ts`, `MatchPanel.tsx` | Fewer lines that only come close: see [Known problems](#known-problems). A verdict in one word: its [rule](testing.md#the-verdict-of-a-report) is only in the tests |
 | What an ATS sees | Partial | The text of the PDF, in `CvPanel.tsx` | Checks on that text: `atsView` is always `null` and `atsFindings` always empty |
 | Advice on the CV | Not started | None | Comes after the match |
 | Mock interview | Not started | None | |
 | Browser extension | Not started | `extension/` holds a README only | |
 | Accounts | Not started | None | Sign-in, one space per person |
 | Limits and deletion | Partial | A saved ad can be deleted, with its reports | A limit on calls, a way to delete a CV |
-| Quality of the model's readings | Not started | None in the repository. [The skills](reading-with-a-model.md#how-many-skills-are-found) and [the match](reading-with-a-model.md#how-often-a-match-is-right) were measured once, outside it | A set of examples with expected results, and a score |
-| Automated tests | Done, with gaps | 670 for the API, 224 for the page | [What nothing tests](testing.md#nothing-tests-these) |
+| Quality of the model's readings | Partial | [The eval](testing.md#the-eval) compares whole reports with the verdicts of a person: `MatchEvalTest`, `Verdict`. [The skills](reading-with-a-model.md#how-many-skills-are-found) and [the match](reading-with-a-model.md#how-often-a-match-is-right) were measured once, outside the repository | Verdicts on real ads, and a first result |
+| Automated tests | Done, with gaps | 700 for the API, 224 for the page | [What nothing tests](testing.md#nothing-tests-these) |
 | Continuous integration | Done | `.github/workflows/ci.yml` | ESLint and the Docker images |
 | Running on one computer | Done | `docker-compose.yml` | |
 | Online version | Not started | None | Hosting, HTTPS, secrets, backups, and the points under [Before it goes online](#before-it-goes-online) |
 
-**Next step planned:** compare the reports with a person's own verdicts on real ads.
+**Next step planned:** judge real ads, run the eval on them, and read each difference.
 
 ## Known problems
 

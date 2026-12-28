@@ -1,0 +1,19 @@
+Backend Developer, Java (M/F/X)
+Acme Parcels · Nantes · two days a week from home
+
+Acme Parcels helps small shops send their orders. Our platform is written in Java and follows 40,000 parcels a day.
+
+What you will do
+- Build the services that follow each parcel
+- Look after them in production with the team
+
+What we are looking for
+- At least three years of experience in backend development
+- Java, Spring Boot and PostgreSQL
+- RabbitMQ or an equivalent
+- You know how to write automated tests
+- Fluent English
+- Curious, and a team player
+- No degree required
+
+Kafka is a plus. You do not need to know our front end, which is written in Vue.

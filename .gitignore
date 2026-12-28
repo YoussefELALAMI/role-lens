@@ -28,6 +28,7 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 
-# Evaluation data
+# Evaluation data: real ads, a real CV, and the reports about them
 eval-data/
 evaluation-data/
+**/eval-example/reports/

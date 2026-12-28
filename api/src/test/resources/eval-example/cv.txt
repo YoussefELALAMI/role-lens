@@ -1,0 +1,17 @@
+Camille Durand
+Backend developer, Lyon
+camille.durand@example.com
+Experience
+Backend developer, Acme Books, March 2022 to present
+Built the REST APIs of the order service with Java and Spring Boot
+Moved the search from MySQL to PostgreSQL, with Flyway migrations
+Wrote integration tests with JUnit and Testcontainers
+Junior developer, Example Studio, September 2019 to February 2022
+Maintained a booking site in PHP and JavaScript
+Set up GitHub Actions to run the tests on every push
+Education
+Master's degree in computer science, 2019
+Skills
+Java, Spring Boot, PostgreSQL, Docker, Git
+Languages
+French (native), English (C1)

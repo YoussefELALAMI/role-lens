@@ -68,7 +68,7 @@ only part that reaches the database and the model. `web`, `api` and `postgres` a
 | [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
 | Database | PostgreSQL 17, Flyway | Ads, texts of CVs, what was read in them, and match reports |
 | Model | Mistral, `mistral-small-2603` | Reads the texts and answers in a fixed JSON shape |
-| Tests | JUnit, Testcontainers, Vitest, Testing Library | 670 tests for the API, 224 for the page |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 700 tests for the API, 224 for the page |
 | CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page, at every push |
 
 ## Run it
@@ -126,7 +126,7 @@ npm run dev
 
 - On Windows, use `.\mvnw.cmd` instead of `./mvnw`. On Linux and macOS, run `chmod +x api/mvnw` once.
 - The API in Docker uses port 8081 too. If it is running, stop it first: `docker compose stop api`.
-- Only Docker Compose reads `.env`. To have texts read here, set `MISTRAL_API_KEY` in the first terminal.
+- Only Docker Compose and [the eval](docs/testing.md#the-eval) read `.env`. To have texts read here, set `MISTRAL_API_KEY` in the first terminal.
 - The other settings are in [architecture](docs/architecture.md#configuration).
 
 Before a push, run the same checks as CI, plus the lint, which CI doesn't run:
@@ -170,7 +170,8 @@ The [docs folder](docs/README.md) has a reading order and a glossary. Each part 
 
 ## Roadmap
 
-1. **Evaluation:** compare the reports with a person's own verdicts on real ads.
+1. **Evaluation:** compare the reports with a person's own verdicts on real ads. [The command](docs/testing.md#the-eval) is ready, the
+   verdicts are not.
 2. **First version online.**
 
 Later: CV readiness checks, a mock interview built from the ad, accounts and a browser extension.

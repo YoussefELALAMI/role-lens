@@ -28,6 +28,8 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- The tests with this tag call the real model: see the profile "eval" below. -->
+		<excludedGroups>eval</excludedGroups>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -132,5 +134,30 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- ./mvnw test -Peval compares the match reports with the verdicts of a person. Nothing else runs. -->
+		<profile>
+			<id>eval</id>
+			<properties>
+				<groups>eval</groups>
+				<excludedGroups/>
+				<eval.data>../eval-data</eval.data>
+			</properties>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<systemPropertyVariables>
+								<eval.data>${eval.data}</eval.data>
+							</systemPropertyVariables>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

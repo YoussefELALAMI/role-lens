@@ -1,0 +1,16 @@
+Senior Data Engineer (M/F/X)
+Example Trucks · Strasbourg · on site
+
+Example Trucks plans the routes of 300 lorries on both sides of the Rhine. Their positions reach us every night, and the drivers need a good route before breakfast.
+
+What you will do
+- Rebuild the nightly jobs that prepare the routes
+- Tell the planners why a route has changed
+
+What we are looking for
+- At least ten years of experience as a data engineer
+- Spark and Airflow
+- You have already moved a data warehouse to the cloud
+- Fluent German, the language of our planners
+
+Snowflake is a plus.

@@ -304,6 +304,9 @@ with the rules, and no second person has checked them. Where two statuses could 
   Of the technologies, 5 statuses out of 477 were not the expected one at first sight, and none with today's rules.
 - **No knock-out was wrong or missed** in these runs.
 
+These numbers are about one requirement at a time. Whether a person agrees with a whole report is another question, and [the eval](testing.md#the-eval)
+is there to answer it.
+
 ### What the check can't see in a match
 
 - **Whether a line really shows the requirement.** Java knows that the line is in the CV. That "Wrote integration tests with JUnit" shows
@@ -389,8 +392,8 @@ in two all four times with the second. On Windows, Git can change these line end
 3. If the shape changes, change the schema file, the Java record, its `SCHEMA_VERSION`, and the TypeScript type in
    [web/src/api/](../web/src/api/).
 4. Run the tests. They use a fake model: they tell you that the code still works, **not** that the new prompt reads better.
-5. Try the real model on several texts, through the app and more than once. The repository has no automatic measure of the
-   quality of a prompt yet.
+5. Try the real model on several texts, through the app and more than once. Run [the eval](testing.md#the-eval) before and after your
+   change: it says how often the reports agree with a person, and lists each difference.
 6. Try texts that have nothing to do with your change. Three words added to the instructions for CVs, to find more certificates, made the model
    miss tools in the CVs of other jobs. They were taken out again.
 
