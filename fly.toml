@@ -1,0 +1,42 @@
+# How Fly.io runs RoleLens: one small machine in Frankfurt, always on. The steps are in docs/going-online.md.
+# What each setting means: https://docs.fly.io/reference/configuration
+
+# This name gives the address, https://rolelens.fly.dev, and no other app on Fly.io can have it. If it is taken, write
+# another one here.
+app = "rolelens"
+primary_region = "fra"
+
+# In seconds. A new version replaces the old one, which first finishes the readings in progress: Spring waits 30 at most.
+kill_timeout = 40
+
+[deploy]
+# The new version starts next to the old one, and gets the visitors once it answers. If it never answers, the old one
+# stays.
+strategy = "bluegreen"
+# A start may take a few minutes here: after five seconds of work, a shared processor slows down to a sixteenth.
+wait_timeout = "10m"
+
+[http_service]
+internal_port = 8080
+force_https = true
+# Never stopped, even without visitors: RoleLens itself deletes the texts after a day.
+auto_stop_machines = "off"
+auto_start_machines = true
+
+[http_service.http_options]
+# In seconds. The slowest reading takes 130.
+idle_timeout = 180
+
+[[http_service.checks]]
+# Is RoleLens started? It doesn't ask about the database: without it, Fly.io would hide the page and its clear message.
+path = "/actuator/health/readiness"
+grace_period = "30s"
+interval = "15s"
+timeout = "10s"
+
+[[restart]]
+policy = "always"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

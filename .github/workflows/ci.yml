@@ -2,6 +2,9 @@ name: CI
 
 on: push
 
+permissions:
+  contents: read
+
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -45,3 +48,27 @@ jobs:
       - name: Build
         working-directory: web
         run: npm run build
+
+  # Puts main online, once the two jobs above are green. It does nothing until the variable FLY_DEPLOY of this repository
+  # says true: that is the last step of docs/going-online.md.
+  deploy:
+    needs: [api, web]
+    if: github.ref == 'refs/heads/main' && vars.FLY_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # One deployment at a time: a newer one waits, it doesn't stop the first one halfway.
+    concurrency: fly
+    steps:
+      - uses: actions/checkout@v4
+
+      # This job has the key of the server. So the tools come from one exact version, not from the latest one.
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # 7 December 2026
+        with:
+          version: 0.5.44
+
+      # The settings are in fly.toml. By default Fly.io starts two machines, for the price of two.
+      - name: Deploy
+        run: flyctl deploy --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
