@@ -1,3 +1,5 @@
+@import "./fonts/fonts.css";
+
 /* The tokens of RoleLens. App.css uses these, and has no colour, size or space of its own. */
 :root {
   color-scheme: light;
