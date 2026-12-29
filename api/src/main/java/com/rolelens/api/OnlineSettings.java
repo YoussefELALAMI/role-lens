@@ -23,7 +23,7 @@ class OnlineSettings implements BeanFactoryPostProcessor, EnvironmentAware {
     private static final String DATABASE_URL = "DATABASE_URL";
 
     /** The environment variables that the host must give. */
-    private static final List<String> NEEDED = List.of(DATABASE_URL, "MISTRAL_API_KEY");
+    private static final List<String> NEEDED = List.of(DATABASE_URL, "MISTRAL_API_KEY", "NOTICE_NAME", "NOTICE_EMAIL");
 
     private ConfigurableEnvironment environment;
 

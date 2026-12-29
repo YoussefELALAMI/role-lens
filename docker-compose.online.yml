@@ -31,6 +31,9 @@ services:
       # What a host has to give too.
       DATABASE_URL: postgresql://online_user:online_password@postgres/online_db
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      # The legal notice shows these two. Yours come from .env, if they are there.
+      NOTICE_NAME: ${NOTICE_NAME:-Jane Doe}
+      NOTICE_EMAIL: ${NOTICE_EMAIL:-jane@example.com}
     # Like a small server.
     cpus: 1
     mem_limit: 512m

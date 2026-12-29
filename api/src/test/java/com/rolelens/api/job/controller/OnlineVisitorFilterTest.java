@@ -92,7 +92,7 @@ class OnlineVisitorFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/assets/index-B1x2.js", "/favicon.svg", "/actuator/health"})
+    @ValueSource(strings = {"/assets/index-B1x2.js", "/favicon.svg", "/legal.html", "/actuator/health"})
     void leavesTheOtherFilesWithoutACookie(String path) throws Exception {
         assertThat(cookieGivenFor(path)).isNull();
         assertThat(response.getHeader("Cache-Control")).isNull();

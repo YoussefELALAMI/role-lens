@@ -82,6 +82,12 @@
   text-underline-offset: 0.25em;
 }
 
+/* The link of the legal notice: in one piece, and no wider than its words */
+a.link[target] {
+  justify-self: start;
+  white-space: nowrap;
+}
+
 .top a:hover,
 .link:hover,
 .saved-title:hover {
@@ -959,6 +965,11 @@ mark.is-selected {
   .sides {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  /* The left side has the same link, and is always there */
+  .side-cv > .link {
+    display: none;
   }
 
   .is-home .sides {

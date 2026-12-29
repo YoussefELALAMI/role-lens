@@ -33,12 +33,13 @@ FROM eclipse-temurin:21-jre AS java
 
 # A start takes 20 seconds of processor, and a small server gives 5 before it slows down. So RoleLens starts once here, on
 # an empty database that is thrown away, and Java keeps its classes in app.jsa. The next starts take 8 seconds. It also
-# proves that this version starts, and that its migrations work, before a host gets it.
+# proves that this version starts, that its migrations work and that it has its legal notice, before a host gets it.
 FROM postgres:17 AS start
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 COPY --from=api /app /app
 WORKDIR /app
-RUN export POSTGRES_PASSWORD=unused MISTRAL_API_KEY=unused DATABASE_URL=postgresql://postgres:unused@127.0.0.1/postgres \
+RUN export POSTGRES_PASSWORD=unused DATABASE_URL=postgresql://postgres:unused@127.0.0.1/postgres \
+        MISTRAL_API_KEY=unused NOTICE_NAME=unused NOTICE_EMAIL=unused \
     && (docker-entrypoint.sh postgres > /tmp/postgres.log 2>&1 &) \
     && timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 0.2; done' \
     && /opt/java/openjdk/bin/java @java.options -Xmx256m -XX:ArchiveClassesAtExit=app.jsa -Xlog:cds=error,cds+dynamic=error \

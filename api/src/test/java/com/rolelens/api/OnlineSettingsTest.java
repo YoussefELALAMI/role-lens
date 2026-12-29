@@ -27,21 +27,25 @@ class OnlineSettingsTest {
 
     @Test
     void doesNotGoOnlineWithTheSettingsOfAComputer() {
-        assertThatThrownBy(() -> start("online", "--DATABASE_URL=", "--MISTRAL_API_KEY="))
+        assertThatThrownBy(() -> start("online",
+                "--DATABASE_URL=", "--MISTRAL_API_KEY=", "--NOTICE_NAME=", "--NOTICE_EMAIL="))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("RoleLens can't go online without these environment variables: DATABASE_URL, MISTRAL_API_KEY");
+                .hasMessage("RoleLens can't go online without these environment variables: "
+                        + "DATABASE_URL, MISTRAL_API_KEY, NOTICE_NAME, NOTICE_EMAIL");
     }
 
     @Test
     void namesOnlyWhatIsMissing() {
-        assertThatThrownBy(() -> start("online", "--DATABASE_URL=postgresql://someone:something@db/x", "--MISTRAL_API_KEY= "))
+        assertThatThrownBy(() -> start("online", "--DATABASE_URL=postgresql://someone:something@db/x",
+                "--MISTRAL_API_KEY= ", "--NOTICE_NAME=Jane Doe", "--NOTICE_EMAIL=jane@example.com"))
                 .hasMessageEndingWith("variables: MISTRAL_API_KEY");
     }
 
     @Test
     void goesOnlineWithTheDatabaseOfTheHostAndWithLimits() {
         try (ConfigurableApplicationContext context = start("online",
-                "--DATABASE_URL=postgresql://someone:something@db/x", "--MISTRAL_API_KEY=key")) {
+                "--DATABASE_URL=postgresql://someone:something@db/x", "--MISTRAL_API_KEY=key",
+                "--NOTICE_NAME=Jane Doe", "--NOTICE_EMAIL=jane@example.com")) {
             var settings = context.getEnvironment();
             assertThat(settings.getProperty("spring.datasource.url")).isEqualTo("jdbc:postgresql://db/x");
             assertThat(settings.getProperty("spring.datasource.username")).isEqualTo("someone");
@@ -54,7 +58,8 @@ class OnlineSettingsTest {
 
     @Test
     void asksForNothingOnYourOwnComputer() {
-        try (ConfigurableApplicationContext context = start("default", "--DATABASE_URL=", "--MISTRAL_API_KEY=")) {
+        try (ConfigurableApplicationContext context = start("default",
+                "--DATABASE_URL=", "--MISTRAL_API_KEY=", "--NOTICE_NAME=", "--NOTICE_EMAIL=")) {
             assertThat(context.getEnvironment().getProperty("spring.datasource.url")).contains("localhost");
         }
     }

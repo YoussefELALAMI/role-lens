@@ -51,11 +51,14 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -67,7 +70,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({TestcontainersConfiguration.class, MatchControllerIT.FakeModels.class})
 @SpringBootTest(properties = {"rolelens.daily-limit.visitor=4", "rolelens.daily-limit.everyone=7",
         // The host gives these. Here, the database comes from Testcontainers and the models are fake.
-        "DATABASE_URL=postgresql://unused:unused@unused/unused", "MISTRAL_API_KEY=unused"})
+        "DATABASE_URL=postgresql://unused:unused@unused/unused", "MISTRAL_API_KEY=unused",
+        "NOTICE_NAME=Zoé Martin", "NOTICE_EMAIL=zoe@example.com"})
 @AutoConfigureMockMvc
 @ActiveProfiles("online")
 class OnlineIT {
@@ -275,6 +279,19 @@ class OnlineIT {
                 .satisfies(row -> assertThat(row.getVisitor()).isNotEqualTo(jane.cookie.getValue()).hasSize(64));
         assertThat(cvs.findAll()).singleElement()
                 .satisfies(row -> assertThat(row.getVisitor()).isNotEqualTo(jane.cookie.getValue()).hasSize(64));
+    }
+
+    // ----- the legal notice ------------------------------------------------
+
+    /** The real page comes from the build of the web application. Here, a short one takes its place. */
+    @Test
+    void saysWhoRunsItToAnyoneAndGivesNoCookieForThat() throws Exception {
+        mockMvc.perform(get("/legal.html")).andExpect(status().isOk())
+                .andExpect(content().contentType("text/html;charset=UTF-8"))
+                .andExpect(content().string(containsString("Zoé Martin")))
+                .andExpect(content().string(containsString("mailto:zoe@example.com")))
+                .andExpect(content().string(not(containsString("{{"))))
+                .andExpect(header().doesNotExist("Set-Cookie"));
     }
 
     // ----- the model reads only so much each day ---------------------------

@@ -1,0 +1,101 @@
+@import "./index.css";
+@import "./App.css";
+
+/* The legal notice (legal.html): one page to read, with the header, the headline and the links of the app.
+   Its class has a neutral name: some blockers hide whatever is called "legal" or "notice". */
+.sheet {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--side) var(--space-7);
+}
+
+.sheet .headline {
+  padding: 0;
+}
+
+.lead {
+  margin-top: var(--space-4);
+  font-size: var(--text);
+}
+
+.sheet section + section {
+  margin-top: var(--space-6);
+}
+
+.sheet h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--text);
+  font-weight: 600;
+}
+
+/* A label, then what it means */
+.sheet dl,
+.sheet dd {
+  margin: 0;
+}
+
+.sheet dl > div {
+  display: grid;
+  gap: var(--space-1) var(--space-5);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.sheet dl > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet dt {
+  font-weight: 600;
+}
+
+.delays dt {
+  font-size: var(--title);
+  line-height: var(--leading-title);
+  letter-spacing: var(--tight);
+}
+
+/* What the law asks for, for those who look for it */
+.details {
+  color: var(--muted);
+}
+
+.details h2 {
+  margin-bottom: var(--space-1);
+  color: var(--ink);
+  font-size: var(--small);
+}
+
+.details section + *,
+.details section + section {
+  margin-top: var(--space-5);
+}
+
+.details p + p {
+  margin-top: var(--space-2);
+}
+
+/* An address can be longer than a phone is wide */
+.details a {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 37.5em) {
+  /* The label can be a first name and a last name */
+  .sheet dl > div {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+@media (min-width: 75em) {
+  .sheet {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
+    gap: var(--space-6) var(--space-7);
+    padding: var(--space-6) var(--side);
+  }
+
+  .sheet > :first-child {
+    grid-column: 1 / -1;
+  }
+}

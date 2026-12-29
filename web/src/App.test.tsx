@@ -1007,3 +1007,57 @@ describe("small screens, where one view shows at a time", () => {
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300);
   });
 });
+
+describe("the link to the legal notice, online", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_ONLINE", "true");
+    createPostingMock.mockResolvedValue(savedAd());
+    uploadCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Below what a side shows. The sentence about the texts has the link too, but App.css hides it beside a CV. */
+  function isAtTheEndOf(side: "job" | "cv"): boolean {
+    return document.querySelector(`.side-${side} > a:last-child`)?.getAttribute("href") === "/legal.html";
+  }
+
+  it("is only in the sentence about the texts on the home page", async () => {
+    await renderApp();
+
+    expect(screen.getAllByRole("link", { name: /^Privacy and legal notice/ })).toHaveLength(1);
+    expect(isAtTheEndOf("job")).toBe(false);
+    expect(isAtTheEndOf("cv")).toBe(false);
+  });
+
+  it("is at the end of an ad, and at the end of the CV as soon as there is one", async () => {
+    const { fileInput } = await renderApp();
+    await pasteAndRead(AD);
+    await adTitle();
+
+    expect(isAtTheEndOf("job")).toBe(true);
+    // Without a CV, that side still has the sentence.
+    expect(isAtTheEndOf("cv")).toBe(false);
+
+    await userEvent.upload(fileInput, pdfFile());
+    await screen.findByText("72");
+
+    expect(isAtTheEndOf("job")).toBe(true);
+    expect(isAtTheEndOf("cv")).toBe(true);
+  });
+
+  it("is at the end of both sides when a CV is opened without an ad", async () => {
+    getCurrentCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    await renderApp();
+    const seeIt = await screen.findByRole("button", { name: "See it" });
+    // Somebody who comes back: the CV is known but not shown, so the sentence is still there.
+    expect(isAtTheEndOf("cv")).toBe(false);
+
+    await userEvent.click(seeIt);
+
+    expect(isAtTheEndOf("job")).toBe(true);
+    expect(isAtTheEndOf("cv")).toBe(true);
+  });
+});

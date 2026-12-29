@@ -12,6 +12,7 @@ import CvPanel from "./components/CvPanel";
 import CvUploader from "./components/CvUploader";
 import Example from "./components/Example";
 import JobBox from "./components/JobBox";
+import LegalLink from "./components/LegalLink";
 import MatchPanel from "./components/MatchPanel";
 import PostingPanel from "./components/PostingPanel";
 import SavedAds from "./components/SavedAds";
@@ -301,6 +302,7 @@ function App() {
             </>
           )}
           {!isHome && postings?.length !== 0 && savedAds}
+          {!isHome && <LegalLink />}
         </div>
 
         <div className={`side side-cv${isCvShown ? " has-margin" : ""}`}>
@@ -319,6 +321,8 @@ function App() {
             {isHome && (postings?.length === 0 || hasListFailed) && <Example />}
             {isHome && savedAds}
           </CvUploader>
+          {/* Without a CV on screen, the link is in the sentence about the texts */}
+          {isCvShown && <LegalLink />}
         </div>
       </main>
     </div>
