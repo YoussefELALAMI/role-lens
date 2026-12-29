@@ -9,10 +9,10 @@ jobs:
   api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -28,10 +28,10 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -59,7 +59,7 @@ jobs:
     # One deployment at a time: a newer one waits, it doesn't stop the first one halfway.
     concurrency: fly
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # This job has the key of the server. So the tools come from one exact version, not from the latest one.
       - name: Set up flyctl
