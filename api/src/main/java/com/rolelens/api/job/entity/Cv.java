@@ -10,17 +10,20 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "cv")
+@Table(name = "cv", uniqueConstraints = @UniqueConstraint(columnNames = {"visitor", "file_sha256"}))
 public class Cv {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(name = "visitor", nullable = false, updatable = false)
+    private String visitor;
+
     @Column(name = "file_name", nullable = false)
     private String fileName;
 
     @Column(name = "file_sha256", nullable = false,
-            unique = true, columnDefinition = "bytea")
+            columnDefinition = "bytea")
     private byte[] fileSha256;
 
     @Column(name = "page_count", nullable = false)
@@ -46,8 +49,9 @@ public class Cv {
 
     protected Cv() {}
 
-    public Cv(String fileName, byte[] fileSha256,
+    public Cv(String visitor, String fileName, byte[] fileSha256,
               int pageCount, String rawText) {
+        this.visitor = visitor;
         this.fileName = fileName;
         this.fileSha256 = fileSha256;
         this.pageCount = (short) pageCount;
@@ -74,6 +78,7 @@ public class Cv {
     }
 
     public UUID getId() { return id; }
+    public String getVisitor() { return visitor; }
     public String getFileName() { return fileName; }
     public byte[] getFileSha256() { return fileSha256; }
     public short getPageCount() { return pageCount; }

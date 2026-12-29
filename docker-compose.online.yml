@@ -1,0 +1,38 @@
+# RoleLens as it runs on the internet, to try it on your own computer before a host has it:
+#
+#   docker compose -f docker-compose.online.yml up --build
+#
+# Then open http://localhost:8090. Its database is empty at the start, and everything in it is gone when it stops: your
+# own ads and your CV are in the database of docker-compose.yml, which this one never touches.
+
+name: role-lens-online
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: online_user
+      POSTGRES_PASSWORD: online_password
+      POSTGRES_DB: online_db
+    # In memory. Without this line, Docker would keep the texts in a hidden volume, even after "down".
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U online_user -d online_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # What a host has to give too.
+      DATABASE_URL: postgresql://online_user:online_password@postgres/online_db
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+    # Like a small server.
+    cpus: 1
+    mem_limit: 512m
+    ports:
+      - "8090:8080"

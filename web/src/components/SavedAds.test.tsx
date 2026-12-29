@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/httpClient";
 import type { PostingResponse } from "../api/postings";
 import SavedAds from "./SavedAds";
@@ -36,6 +36,25 @@ function button(name: string): HTMLElement {
 function row() {
   return within(screen.getAllByRole("listitem")[0]);
 }
+
+describe("a list with nothing in it", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("says that the ads are kept", () => {
+    show({ postings: [] });
+
+    expect(screen.getByText("Nothing saved yet. Every ad you read is kept here.")).toBeInTheDocument();
+  });
+
+  it("says online that they are kept for a day only", () => {
+    vi.stubEnv("VITE_ONLINE", "true");
+    show({ postings: [] });
+
+    expect(screen.getByText("Nothing saved yet. Every ad you read is kept here for a day.")).toBeInTheDocument();
+  });
+});
 
 describe("opening a saved ad", () => {
   it("opens the one whose title is clicked", async () => {

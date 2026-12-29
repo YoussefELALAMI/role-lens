@@ -750,7 +750,7 @@ describe("the match report", () => {
   });
 
   it("says why it isn't there, and can try again", async () => {
-    matchPostingMock.mockRejectedValueOnce(new ApiError(503, "Service Unavailable"));
+    matchPostingMock.mockRejectedValueOnce(new ApiError(503, "Service Unavailable", false));
     await readBoth();
     expect(await screen.findByRole("alert")).toHaveTextContent("The ad could not be compared with your CV this time.");
 
@@ -959,6 +959,32 @@ describe("small screens, where one view shows at a time", () => {
 
     await screen.findByText("Jane Doe");
     expect(viewOnScreen()).toBe("Job ad");
+  });
+
+  it("shows why an ad was refused, even when there is a CV to look at", async () => {
+    getCurrentCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    createPostingMock.mockRejectedValue(new ApiError(422, "This text is too short to be a job ad."));
+    await renderApp();
+
+    await pasteAndRead("Too short");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This text is too short to be a job ad.");
+    expect(viewOnScreen()).toBe("Job ad");
+  });
+
+  it("shows the report of the next ad after a refused one", async () => {
+    getCurrentCvMock.mockResolvedValue(cvResponse("Jane Doe"));
+    createPostingMock.mockRejectedValueOnce(new ApiError(422, "This text is too short to be a job ad."));
+    createPostingMock.mockResolvedValue(savedAd());
+    await renderApp();
+    await pasteAndRead("Too short");
+    await screen.findByRole("alert");
+
+    await userEvent.clear(adBox());
+    await pasteAndRead(AD);
+
+    await screen.findByText("72");
+    expect(viewOnScreen()).toBe("Report");
   });
 
   it("comes back to each view where it was left", async () => {

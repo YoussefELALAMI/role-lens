@@ -171,6 +171,8 @@ function App() {
     setAdError(error);
     setReadingText(null);
     setIsBoxOpen(true);
+    // On a small screen the CV would take the place of the ad, and hide why it was refused.
+    setChosenView("job");
     return false;
   }
 

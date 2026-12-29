@@ -1,0 +1,10 @@
+# What the Dockerfile of this folder may read: the page and the API, nothing else. The rest of the folder has the key
+# of the model (.env) and real CVs (eval-data), which must never be part of an image.
+*
+!web
+!api
+web/node_modules
+web/dist
+api/target
+**/.idea
+**/.env*

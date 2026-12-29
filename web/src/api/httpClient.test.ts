@@ -96,6 +96,7 @@ describe("httpClient errors", () => {
       name: "ApiError",
       status: 400,
       message: "Only PDF files are accepted",
+      isFromApi: true,
     });
   });
 
@@ -104,7 +105,11 @@ describe("httpClient errors", () => {
       new Response("<html>Bad gateway</html>", { status: 502, statusText: "Bad Gateway" }),
     );
 
-    await expect(httpClient.get("/cv")).rejects.toMatchObject({ status: 502, message: "Bad Gateway" });
+    await expect(httpClient.get("/cv")).rejects.toMatchObject({
+      status: 502,
+      message: "Bad Gateway",
+      isFromApi: false,
+    });
   });
 
   it("falls back to the status text when the JSON has no message", async () => {
@@ -112,7 +117,7 @@ describe("httpClient errors", () => {
       jsonResponse({ error: "boom" }, { status: 500, statusText: "Internal Server Error" }),
     );
 
-    await expect(httpClient.get("/cv")).rejects.toMatchObject({ message: "Internal Server Error" });
+    await expect(httpClient.get("/cv")).rejects.toMatchObject({ message: "Internal Server Error", isFromApi: false });
   });
 
   it("ignores a message that is not a string", async () => {

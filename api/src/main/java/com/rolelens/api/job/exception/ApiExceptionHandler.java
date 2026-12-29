@@ -40,6 +40,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
         return ResponseEntity
                 .status(status)
+                .headers(exception.getHeaders()) // Retry-After, when a limit is reached
                 .body(new ApiError(exception.getReason()));
     }
 

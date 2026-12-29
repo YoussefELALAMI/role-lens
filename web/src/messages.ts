@@ -30,6 +30,7 @@ const CV_REFUSALS: Record<string, string> = {
   "Could not parse PDF": CV_BROKEN,
   "Could not read uploaded file": CV_BROKEN,
   "PDF must contain between 1 and 100 pages": "This PDF is too long: 100 pages at most. Upload your CV only.",
+  "PDF contains too much text": "This PDF has too much text: 50,000 characters at most. Upload your CV only.",
   "PDF contains no extractable text":
     "This PDF has no text to read: it is probably a scan. Export your CV as a PDF instead of scanning it.",
   "Password-protected PDFs are not supported": "This PDF needs a password. Save a copy without one, then upload it.",
@@ -56,5 +57,7 @@ export function openErrorFor(error: unknown): string {
 
 /** Why the API said no. null when it broke or can't be reached: "Bad Gateway" helps nobody. */
 function refusal(error: unknown): string | null {
-  return error instanceof ApiError && error.status < 500 ? error.message : null;
+  if (!(error instanceof ApiError) || !error.isFromApi) return null;
+  // With 503 the API didn't break: it says that the model is down, that it is busy, or that it has read enough for today.
+  return error.status < 500 || error.status === 503 ? error.message : null;
 }

@@ -12,13 +12,16 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "job_posting")
+@Table(name = "job_posting", uniqueConstraints = @UniqueConstraint(columnNames = {"visitor", "content_hash"}))
 public class JobPosting {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "UUID")
     private UUID id;
+
+    @Column(name = "visitor", nullable = false, updatable = false)
+    private String visitor;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false)
@@ -30,7 +33,7 @@ public class JobPosting {
     @Column(name = "raw_text", nullable = false, columnDefinition = "TEXT")
     private String rawText;
 
-    @Column(name = "content_hash", nullable = false, unique = true, columnDefinition = "BYTEA")
+    @Column(name = "content_hash", nullable = false, columnDefinition = "BYTEA")
     private byte[] contentHash;
 
     @Enumerated(EnumType.STRING)
@@ -63,7 +66,8 @@ public class JobPosting {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    public JobPosting(Source source, String rawText, String sourceUrl) {
+    public JobPosting(String visitor, Source source, String rawText, String sourceUrl) {
+        this.visitor = visitor;
         this.source = source;
         this.rawText = rawText;
         this.sourceUrl = sourceUrl;
@@ -81,6 +85,8 @@ public class JobPosting {
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
+
+    public String getVisitor() { return visitor; }
 
     public Source getSource() { return source; }
     public void setSource(Source source) { this.source = source; }

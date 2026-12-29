@@ -44,6 +44,9 @@ class MistralClient {
     private static final int MAX_ATTEMPTS = 2;
     private static final int MAX_FEEDBACK_VIOLATIONS = 10;
 
+    /** More than any answer that can arrive in time. It bounds the price of a call, whatever the text says. */
+    private static final int MAX_ANSWER_TOKENS = 8_000;
+
     private final RestClient client;
     private final ObjectMapper objectMapper;
     private final Validator validator;
@@ -146,7 +149,7 @@ class MistralClient {
                 last = new ModelProcessingException("Model call timed out or was unreachable", e);
                 backoff();
             } catch (RestClientException e) {
-                // A 200 that isn't JSON, for example the page of a proxy.
+                // A 200 without an answer in it, for example the page of a proxy.
                 logCall(prompt, attempt, "UNREADABLE", null, started);
                 last = new ModelProcessingException("Model sent an unreadable response", e);
                 backoff();
@@ -159,6 +162,7 @@ class MistralClient {
         ObjectNode body = objectMapper.createObjectNode();
         body.put("model", model);
         body.put("temperature", 0);
+        body.put("max_tokens", MAX_ANSWER_TOKENS);
         body.set("messages", messages);
 
         ObjectNode jsonSchema = objectMapper.createObjectNode();
@@ -178,7 +182,7 @@ class MistralClient {
                 .retrieve()
                 .body(JsonNode.class);
         if (response == null) {
-            throw new ModelProcessingException("Model returned an empty response");
+            throw new RestClientException("Model returned an empty response");
         }
         return response;
     }
@@ -186,7 +190,7 @@ class MistralClient {
     private String content(JsonNode response) {
         JsonNode content = response.path("choices").path(0).path("message").path("content");
         if (!content.isString() || content.asString().isBlank()) {
-            throw new ModelProcessingException("Model returned no content");
+            throw new RestClientException("Model returned no content");
         }
         return content.asString();
     }

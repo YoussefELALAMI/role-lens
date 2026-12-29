@@ -8,11 +8,14 @@ const BASE_URL = "/api";
 
 export class ApiError extends Error {
   readonly status: number;
+  /** False when the answer had no message of our API, for example when it comes from a proxy in front of it. */
+  readonly isFromApi: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, isFromApi = true) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.isFromApi = isFromApi;
   }
 }
 
@@ -31,7 +34,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status, await readErrorMessage(response));
+    const message = await readErrorMessage(response);
+    throw message !== null
+      ? new ApiError(response.status, message)
+      : new ApiError(response.status, response.statusText || `Request failed with status ${response.status}`, false);
   }
 
   if (response.status === 204) {
@@ -41,16 +47,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function readErrorMessage(response: Response): Promise<string> {
+/** What the API says about its refusal, or null when there is nothing from it in the answer. */
+async function readErrorMessage(response: Response): Promise<string | null> {
   try {
     const body = await response.json();
-    if (body && typeof body.message === "string") {
-      return body.message;
-    }
+    return body && typeof body.message === "string" ? body.message : null;
   } catch {
-    // Response body wasn't JSON (or was empty) - fall back below.
+    // Response body wasn't JSON (or was empty).
+    return null;
   }
-  return response.statusText || `Request failed with status ${response.status}`;
 }
 
 export const httpClient = {

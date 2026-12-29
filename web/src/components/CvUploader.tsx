@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
 import type { CvError } from "../useCv";
+import Privacy from "./Privacy";
 
 interface CvUploaderProps {
   onFileSelected: (file: File) => void;
@@ -145,6 +146,7 @@ export default function CvUploader({
             {isUploading ? "Reading your CV…" : isOutdated ? "Upload it again" : fileName ? "Replace CV" : "Upload CV"}
           </button>
         </div>
+        <Privacy />
       </section>
       {children}
     </div>

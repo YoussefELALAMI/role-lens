@@ -3,12 +3,14 @@ package com.rolelens.api.job.service;
 
 import com.rolelens.api.job.dto.CvAnalysisResult;
 import com.rolelens.api.job.dto.CvDetails;
+import com.rolelens.api.job.dto.Visitor;
 import com.rolelens.api.job.entity.Cv;
 import com.rolelens.api.job.entity.CvProfileEntity;
 import com.rolelens.api.job.exception.ModelProcessingException;
 import com.rolelens.api.job.repository.CvRepository;
 import com.rolelens.api.job.utilities.ControlCharacters;
 import com.rolelens.api.job.utilities.CvTextStripper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,11 +20,16 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class CvService {
@@ -30,47 +37,67 @@ public class CvService {
     private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
     private static final int MAX_PAGES = 100;
 
+    /**
+     * About fifteen full pages. The whole text goes to the model, up to four more times for each report: without
+     * a limit, one PDF could cost as much as hundreds of CVs.
+     */
+    static final int MAX_TEXT_LENGTH = 50_000;
+
+    /**
+     * How many files are in the memory at the same moment. The next ones wait on the disk. Without it, and with 512 MB,
+     * 44 of 80 files of 5 MB sent at once failed.
+     */
+    static final int FILES_AT_ONCE = 3;
+
+    private static final Duration LONGEST_WAIT = Duration.ofSeconds(30);
+
     private final CvRepository cvRepository;
     private final CvAnalysisService analysisService;
+    private final DailyLimit dailyLimit;
+    private final Duration longestWait;
+    private final Semaphore turns = new Semaphore(FILES_AT_ONCE, true);
 
+    @Autowired
     public CvService(
             CvRepository cvRepository,
-            CvAnalysisService analysisService
+            CvAnalysisService analysisService,
+            DailyLimit dailyLimit
+    ) {
+        this(cvRepository, analysisService, dailyLimit, LONGEST_WAIT);
+    }
+
+    /** For tests: choose how long a file waits for its turn. */
+    CvService(
+            CvRepository cvRepository,
+            CvAnalysisService analysisService,
+            DailyLimit dailyLimit,
+            Duration longestWait
     ) {
         this.cvRepository = cvRepository;
         this.analysisService = analysisService;
+        this.dailyLimit = dailyLimit;
+        this.longestWait = longestWait;
     }
 
-    /** The last CV uploaded, the one that the job ads are compared with. Empty before the first upload. */
-    public Optional<CvDetails> current() {
-        return cvRepository.findFirstByOrderByUploadedAtDesc()
+    /** The last CV of this visitor, the one that their job ads are compared with. Empty before the first upload. */
+    public Optional<CvDetails> current(Visitor visitor) {
+        return cvRepository.findFirstByVisitorOrderByUploadedAtDesc(visitor.id())
                 .map(cv -> details(cv, null));
     }
 
-    public CvDetails uploadCV(MultipartFile file) {
+    public CvDetails uploadCV(Visitor visitor, MultipartFile file) {
         validateFile(file);
 
-        byte[] pdfBytes;
-
-        try {
-            pdfBytes = file.getBytes();
-        } catch (IOException e) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Could not read uploaded file"
-            );
-        }
-
-        validatePdfSignature(pdfBytes);
-
-        byte[] hash = calculateSha256(pdfBytes);
         String fileName = safeFileName(file.getOriginalFilename());
-        ExtractedCv extracted = extractText(pdfBytes);
+        ExtractedCv extracted = extract(file);
 
-        Cv cv = cvRepository.findByFileSha256(hash).orElse(null);
+        // The file is good, and the model reads it at each upload.
+        dailyLimit.takeOne(visitor);
+
+        Cv cv = cvRepository.findByVisitorAndFileSha256(visitor.id(), extracted.sha256()).orElse(null);
 
         if (cv == null) {
-            cv = new Cv(fileName, hash, extracted.pageCount(), extracted.rawText());
+            cv = new Cv(visitor.id(), fileName, extracted.sha256(), extracted.pageCount(), extracted.rawText());
         } else {
             // Same PDF: it keeps its row, and the match reports that go with it.
             cv.uploadAgain(fileName, extracted.rawText());
@@ -101,6 +128,40 @@ public class CvService {
         }
 
         return details(cv, atsView);
+    }
+
+    /** Everything that needs the file itself. The memory has forgotten it before the model reads the text, which is slower. */
+    private ExtractedCv extract(MultipartFile file) {
+        waitForATurn();
+
+        // In small pieces. With file.getBytes(), each thread keeps a copy of its last file outside the limit of Java.
+        try (InputStream pieces = new BufferedInputStream(file.getInputStream())) {
+            byte[] pdfBytes = pieces.readAllBytes();
+            validatePdfSignature(pdfBytes);
+            return extractText(pdfBytes);
+        } catch (IOException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Could not read uploaded file"
+            );
+        } finally {
+            turns.release();
+        }
+    }
+
+    private void waitForATurn() {
+        try {
+            if (turns.tryAcquire(longestWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                return;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "RoleLens is reading many CVs right now. Try again in a minute."
+        );
     }
 
     /** The same answer for an upload and for a later visit. */
@@ -188,7 +249,7 @@ public class CvService {
             }
 
             String rawText = ControlCharacters.remove(
-                    new CvTextStripper().getText(document));
+                    new CvTextStripper(MAX_TEXT_LENGTH).getText(document));
 
             if (rawText == null || rawText.isBlank()) {
                 throw new ResponseStatusException(
@@ -196,8 +257,12 @@ public class CvService {
                         "PDF contains no extractable text");
             }
 
-            return new ExtractedCv(rawText, pageCount);
+            return new ExtractedCv(calculateSha256(bytes), rawText, pageCount);
 
+        } catch (CvTextStripper.TooMuchTextException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "PDF contains too much text");
         } catch (org.apache.pdfbox.pdmodel.encryption
                          .InvalidPasswordException e) {
             throw new ResponseStatusException(
@@ -209,5 +274,5 @@ public class CvService {
         }
     }
 
-    private record ExtractedCv(String rawText, int pageCount) {}
+    private record ExtractedCv(byte[] sha256, String rawText, int pageCount) {}
 }

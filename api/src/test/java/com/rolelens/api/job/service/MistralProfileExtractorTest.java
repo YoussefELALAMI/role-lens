@@ -81,6 +81,7 @@ class MistralProfileExtractorTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer key"))
                 .andExpect(jsonPath("$.model").value("mistral-small-2603"))
+                .andExpect(jsonPath("$.max_tokens").value(8000))
                 .andExpect(jsonPath("$.response_format.type").value("json_schema"))
                 .andExpect(jsonPath("$.response_format.json_schema.strict").value(true))
                 .andExpect(jsonPath("$.messages[0].role").value("system"))

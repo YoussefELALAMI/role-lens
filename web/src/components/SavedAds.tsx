@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { PostingResponse } from "../api/postings";
 import { openErrorFor } from "../messages";
+import { isOnline } from "../online";
 
 interface SavedAdsProps {
   /** null until the list has been loaded once. */
@@ -133,7 +134,9 @@ export default function SavedAds({ postings, hasFailed, onRetry, openId, onOpen,
 
       {postings === null && !hasFailed && <p className="is-late">Loading saved ads…</p>}
 
-      {postings?.length === 0 && <p>Nothing saved yet. Every ad you read is kept here.</p>}
+      {postings?.length === 0 && (
+        <p>Nothing saved yet. Every ad you read is kept here{isOnline() && " for a day"}.</p>
+      )}
 
       {postings && postings.length > 0 && <ul className="saved-list">{postings.map(row)}</ul>}
     </section>

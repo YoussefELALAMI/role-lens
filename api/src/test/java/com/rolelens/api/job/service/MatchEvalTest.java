@@ -3,6 +3,7 @@ package com.rolelens.api.job.service;
 import com.rolelens.api.TestcontainersConfiguration;
 import com.rolelens.api.job.dto.CreatePostingRequest;
 import com.rolelens.api.job.dto.MatchResult;
+import com.rolelens.api.job.dto.Visitor;
 import com.rolelens.api.job.entity.Cv;
 import com.rolelens.api.job.enums.Source;
 import com.rolelens.api.job.repository.CvRepository;
@@ -96,7 +97,7 @@ class MatchEvalTest {
 
     /** The ad and the CV go through the same code as in the app, from their text on. */
     private void saveCv(String text) {
-        Cv cv = cvs.save(new Cv("cv.txt", ContentHasher.sha256(text).getBytes(), 1, text));
+        Cv cv = cvs.save(new Cv(Visitor.LOCAL.id(), "cv.txt", ContentHasher.sha256(text).getBytes(), 1, text));
         cvAnalysis.analyze(cv.getId(), text);
     }
 
@@ -116,9 +117,10 @@ class MatchEvalTest {
     private EvalResult compare(EvalOffer offer) {
         try {
             String ad = textOf("ads/" + offer.id() + ".txt");
-            UUID posting = postings.create(new CreatePostingRequest(Source.PASTE, null, ad)).posting().id();
-            return EvalResult.of(offer,
-                    objectMapper.treeToValue(matches.match(posting).match().match(), MatchResult.class));
+            UUID posting = postings.create(Visitor.LOCAL, new CreatePostingRequest(Source.PASTE, null, ad))
+                    .posting().id();
+            return EvalResult.of(offer, objectMapper.treeToValue(
+                    matches.match(Visitor.LOCAL, posting).match().match(), MatchResult.class));
         } catch (IOException | RuntimeException e) {
             // The other ads can still be compared.
             return EvalResult.failed(offer, e.toString());

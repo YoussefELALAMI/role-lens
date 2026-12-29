@@ -3,6 +3,7 @@ package com.rolelens.api.job.service;
 import com.rolelens.api.job.dto.CreatePostingRequest;
 import com.rolelens.api.job.dto.PostingDetails;
 import com.rolelens.api.job.dto.PostingResponse;
+import com.rolelens.api.job.dto.Visitor;
 import com.rolelens.api.job.entity.JobPosting;
 import com.rolelens.api.job.enums.ExtractionStatus;
 import com.rolelens.api.job.exception.ModelProcessingException;
@@ -41,10 +42,13 @@ public class JobPostingService {
 
     private final JobPostingRepository repository;
     private final PostingAnalysisService analysisService;
+    private final DailyLimit dailyLimit;
 
-    public JobPostingService(JobPostingRepository repository, PostingAnalysisService analysisService) {
+    public JobPostingService(JobPostingRepository repository, PostingAnalysisService analysisService,
+                             DailyLimit dailyLimit) {
         this.repository = repository;
         this.analysisService = analysisService;
+        this.dailyLimit = dailyLimit;
     }
 
     /** The ad, and whether this request is the one that saved it. */
@@ -52,16 +56,17 @@ public class JobPostingService {
     }
 
     /**
-     * Saves the ad, then has it read. The same ad always gives the same row, and is read again only
-     * if the last reading failed, refused the text, or was made with an older prompt.
+     * Saves the ad, then has it read. The same ad from the same visitor always gives the same row, and is
+     * read again only if the last reading failed, refused the text, or was made with an older prompt.
      * <p>
      * Not transactional on purpose: the model can take a minute, and a database connection must not
      * be held for that long.
      *
      * @throws ResponseStatusException 422 or 413 when the text can't be a job ad, 422 when the model
-     *                                 says it isn't one, each with a sentence for the user
+     *                                 says it isn't one, 429 or 503 when a daily limit is reached, each
+     *                                 with a sentence for the user
      */
-    public SavedPosting create(CreatePostingRequest request) {
+    public SavedPosting create(Visitor visitor, CreatePostingRequest request) {
         String text = ControlCharacters.remove(request.text()).trim();
         if (text.length() < MIN_TEXT_LENGTH) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, TOO_SHORT);
@@ -71,8 +76,11 @@ public class JobPostingService {
         }
 
         byte[] contentHash = ContentHasher.sha256(text).getBytes();
-        Optional<JobPosting> existing = repository.findByContentHash(contentHash);
-        JobPosting posting = existing.orElseGet(() -> insert(request, text, contentHash));
+        Optional<JobPosting> existing = repository.findByVisitorAndContentHash(visitor.id(), contentHash);
+        if (existing.map(analysisService::needsReading).orElse(true)) {
+            dailyLimit.takeOne(visitor);
+        }
+        JobPosting posting = existing.orElseGet(() -> insert(visitor, request, text, contentHash));
 
         if (analysisService.needsReading(posting)) {
             try {
@@ -89,8 +97,9 @@ public class JobPostingService {
         return new SavedPosting(PostingDetails.from(posting), existing.isEmpty());
     }
 
-    private JobPosting insert(CreatePostingRequest request, String text, byte[] contentHash) {
+    private JobPosting insert(Visitor visitor, CreatePostingRequest request, String text, byte[] contentHash) {
         JobPosting jobPosting = new JobPosting(
+                visitor.id(),
                 request.source(),
                 text,
                 request.url()
@@ -102,30 +111,37 @@ public class JobPostingService {
             return repository.save(jobPosting);
         } catch (DataIntegrityViolationException e) {
             // Another request saved the same ad a moment ago: use its row.
-            return repository.findByContentHash(contentHash).orElseThrow(() -> e);
+            return repository.findByVisitorAndContentHash(visitor.id(), contentHash).orElseThrow(() -> e);
         }
     }
 
-    /** The saved ads, newest first, without the texts that turned out not to be ads. */
+    /** The ads that this visitor saved, newest first, without the texts that turned out not to be ads. */
     @Transactional(readOnly = true)
-    public List<PostingResponse> findAll() {
-        return repository.findByExtractionStatusNotOrderByCreatedAtDesc(ExtractionStatus.NOT_A_JOB_AD)
+    public List<PostingResponse> findAll(Visitor visitor) {
+        return repository.findByVisitorAndExtractionStatusNotOrderByCreatedAtDesc(
+                        visitor.id(), ExtractionStatus.NOT_A_JOB_AD)
                 .stream()
                 .map(PostingResponse::from)
                 .toList();
     }
 
-    /** @throws ResponseStatusException 404 when the ad isn't in the list of saved ads */
+    /**
+     * @throws ResponseStatusException 404 when the ad isn't in this visitor's list. The same answer when it
+     *                                 is somebody else's, so that nobody learns that it exists
+     */
     @Transactional(readOnly = true)
-    public PostingDetails find(UUID id) {
-        return repository.findById(id)
+    public PostingDetails find(Visitor visitor, UUID id) {
+        return repository.findByVisitorAndId(visitor.id(), id)
                 .filter(posting -> posting.getExtractionStatus() != ExtractionStatus.NOT_A_JOB_AD)
                 .map(PostingDetails::from)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, UNKNOWN_POSTING));
     }
 
-    /** Deletes the ad and its match reports. An ad that is already gone is fine: that is what was asked. */
-    public void delete(UUID id) {
-        repository.deleteById(id);
+    /**
+     * Deletes the ad and its match reports. An ad that is already gone is fine: that is what was asked.
+     * Somebody else's ad stays, with the same answer.
+     */
+    public void delete(Visitor visitor, UUID id) {
+        repository.deleteByVisitorAndId(visitor.id(), id);
     }
 }
