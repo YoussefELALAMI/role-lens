@@ -26,6 +26,9 @@ Vite prints the address of the page. Start [the API](../api/README.md) too: with
 | `npm run build` | Checks the types, then builds `dist/` |
 | `npm run preview` | Serves `dist/`, to look at the built page |
 
+`VITE_ONLINE=true npm run build` builds the page of [the version for the internet](../docs/frontend.md#the-page-online). The Dockerfile at the
+root of the repository does it.
+
 ## Where things are
 
 ```
@@ -39,6 +42,7 @@ src/
   messages.ts     what to say when something fails, and what to do next
   labels.ts       counts in words, such as "13 skills found"
   focus.ts        moves the keyboard to a new result
+  online.ts       is this the page for the internet, or for your own computer?
   api/            the only code that calls the API, and the types of its answers
   index.css       colours, sizes and spaces, named once
   App.css         the layout, which uses those names

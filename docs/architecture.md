@@ -54,7 +54,8 @@ flowchart TB
 
 ### The web server
 
-- **What it is:** nginx in Docker, or the Vite dev server while you develop.
+- **What it is:** nginx in Docker, or the Vite dev server while you develop. [Online](#online) there is none: the API
+  serves the page by itself.
 - **Why it exists:** it serves the files of the page and passes `/api` calls on. The browser sees one address, so
   the API needs no CORS rules (the permissions a browser asks for when a page calls another address).
 - **How it works:** two rules. `/api/` goes to the API. Everything else is a file, or `index.html` when there is
@@ -64,19 +65,21 @@ flowchart TB
 
 ### The API
 
-- **What it is:** one Spring Boot application, in one process. All its code is under `com.rolelens.api.job`.
+- **What it is:** one Spring Boot application, in one process. Almost all its code is under `com.rolelens.api.job`.
 - **Why it exists:** the rules that decide what is kept must be in one place that can be tested, and the Mistral
   key must never reach a browser.
 - **Responsible for:** refusing bad input, extracting the text of a PDF, asking the model, checking its answer,
   and storing the result.
 - **How it works:** a controller receives the request, a service runs the steps, repositories read and write rows.
-  Every request is handled from start to end while the browser waits. There are no background jobs.
+  Every request is handled from start to end while the browser waits. Only one thing runs by itself, and only
+  [online](#online): the deletion after a day.
 - **Talks to:** PostgreSQL and Mistral.
 - **Where:** [api/src/main/java/com/rolelens/api/](../api/src/main/java/com/rolelens/api/). Guide: [backend](backend.md).
 
 ### The database
 
-- **What it is:** PostgreSQL, with four tables: `job_posting`, `cv`, `cv_profile` and `match_report`.
+- **What it is:** PostgreSQL, with five tables: `job_posting`, `cv`, `cv_profile`, `match_report`, and `model_usage`, which
+  counts the readings of the day online.
 - **Why it exists:** the same ad must not be read twice, a match needs an ad and a CV that are already read, and the page
   finds them again at the next visit.
 - **How it works:** Flyway creates the tables from SQL files. Hibernate only checks that they match the Java classes.
@@ -95,6 +98,10 @@ flowchart TB
   [prompts/](../api/src/main/resources/prompts/). Guide: [reading a text with a model](reading-with-a-model.md).
 
 ## The three workflows
+
+"The same ad", "the last CV" and "saved" always mean those of the same visitor. On your own computer there is only one.
+[Online](#online), one more check comes before anything new is saved or read: once the readings of the day are used, the
+answer is `429` or `503`.
 
 ### Reading a job ad
 
@@ -124,7 +131,7 @@ only, and what it says an ad asks for is checked in Java before it is saved.
 flowchart TD
     pdf{{"File uploaded:<br/>a PDF of 5 MB at most?"}}
     pdf -->|no| refused["400 or 413<br/>nothing saved"]
-    pdf -->|yes| extract{{"1 to 100 pages,<br/>with some text?"}}
+    pdf -->|yes| extract{{"1 to 100 pages, with<br/>some text, but not too much?"}}
     extract -->|no| refused
     extract -->|yes| known{{"Same file<br/>already saved?"}}
     known -->|no| save["New row with the text<br/>the PDF is not kept"]
@@ -175,6 +182,12 @@ and a CV. What the model and the code each do is in
 | What was read in them | Until the page is closed | `job_posting.extracted`, `cv_profile.profile` | It comes from there | Counts only |
 | Match report | Until the page is closed | `match_report.result`, with lines of the CV | It comes from there | Counts only |
 | Mistral key | Never | Never | In the request header | Never |
+| Secret of a visitor, only [online](#online) | In a cookie that scripts can't read | Its fingerprint only | Never | Never |
+
+**How long it stays.** On your own computer, until you delete it. Online, RoleLens deletes an ad or a CV a day after it
+was given, with everything made from it. The backup of the database, made each day and kept for a day, forgets it about a day
+later. Mistral keeps what it receives for up to 30 days, says
+[its privacy policy](https://legal.mistral.ai/terms/privacy-policy). The page tells its visitors all three.
 
 The page also loads its two fonts from Google Fonts, so the browser contacts Google when the page opens
 ([web/index.html](../web/index.html)).
@@ -206,10 +219,11 @@ data when the containers are removed. `api` starts once `postgres` says it is he
 | `docker compose up --build` | nginx, port 3000 | Container, port 8081 | Container, port 5433 | Real, if a key is set |
 | Development | Vite | `./mvnw spring-boot:run`, port 8081 | The same container | Real, if a key is set |
 | Throwaway database | Vite | `./mvnw spring-boot:test-run`, port 8081 | A temporary container, deleted at the end | Real, if a key is set |
+| [The online version](#online), tried at home | The API itself, port 8090 | Container, port 8090 | A container of its own, in memory only | Real: without a key it doesn't start |
 | Tests, and CI | jsdom, no browser | Inside the test process | Temporary containers | Fake |
 
-Nothing is deployed online yet. CI runs the tests and builds the page, and stops there
-([ci.yml](../.github/workflows/ci.yml)).
+Nothing is online yet. The host is chosen, Fly.io, and the steps are in [going online](going-online.md). CI runs the tests and
+builds the page; its last job puts `main` online, once somebody turns it on ([ci.yml](../.github/workflows/ci.yml)).
 
 ## Configuration
 
@@ -224,11 +238,12 @@ environment variable replace any of them: `mistral.base-url` becomes `MISTRAL_BA
 | `mistral.retry-backoff` | `1s` (in `MistralClient`) | The pause before a second try |
 | `mistral.base-url` | `https://api.mistral.ai` (in `MistralClient`) | Where the model is |
 | `server.port` | `8081` | Change the proxy target in `web/vite.config.ts` too |
-| `spring.datasource.*` | `localhost:5433`, development login | Compose replaces them with `SPRING_DATASOURCE_*` |
+| `spring.datasource.*` | `localhost:5433`, development login | Compose replaces them with `SPRING_DATASOURCE_*`. Online, `DATABASE_URL` does |
 | `spring.servlet.multipart.*` | 5 MB per file, 6 MB per request | The size limits of an upload |
+| `spring.jackson.factory.constraints.read.max-document-length` | 1,000,000 characters | The size limit of a JSON body |
 
 Docker Compose reads `MISTRAL_API_KEY` from your terminal or from a `.env` file at the root. When you start the API
-yourself, `.env` is not read: set the variable in that terminal.
+yourself, `.env` is not read: set the variable in that terminal. What a host must give is in [Online](#what-a-host-must-give).
 
 **Limits that must change together.** The same number is written in several places, because each layer checks it
 by itself:
@@ -237,6 +252,7 @@ by itself:
 |---|---|---|---|
 | 5 MB for a CV | `spring.servlet.multipart.max-file-size`, `CvService.MAX_FILE_SIZE` | `MAX_CV_SIZE_BYTES` in `cvService.ts` | `client_max_body_size 6m` |
 | 30,000 characters for an ad | `JobPostingService.MAX_TEXT_LENGTH` | `MAX_AD_LENGTH` in `postings.ts` | |
+| 50,000 characters for the text of a CV | `CvService.MAX_TEXT_LENGTH` | Only in its sentence, in `messages.ts` | |
 | Time to answer | Two tries of `mistral.timeout`, each followed by a pause: 62 s for one call. A match can make two: 124 s | none | `proxy_read_timeout 130s` |
 
 ## Security
@@ -250,20 +266,120 @@ What protects the app today:
 - **Texts are shown as text.** React escapes them, and a test covers a text that looks like HTML.
 - **Errors and logs give nothing away.** An unexpected error answers one fixed sentence. Logs hold counts, durations
   and error types, never a text or an answer.
-- **Files are checked:** declared type, first bytes, size, number of pages. Folders are cut from the file name.
-- **SQL is never built from text.** Every query goes through Spring Data, which passes values as parameters.
+- **Files are checked:** declared type, first bytes, size, number of pages. Folders are cut from the file name. The reading
+  stops at the first letter over 50,000: a small PDF can hold hundreds of millions of them, to fill the memory.
+- **SQL is never built from text.** Every query passes its values as parameters.
 - **The API container doesn't run as the administrator** (`USER appuser` in its Dockerfile), and Actuator only opens
   `health` and `info`.
 
-What doesn't exist yet:
+What the version of `docker-compose.yml` doesn't have:
 
 - **No sign-in.** Everyone who can reach the app shares the same data: the saved ads, and the last CV uploaded.
-- **No rate limit.** Everyone who can reach the app can spend the Mistral quota.
-- **No way to delete a CV** from the app. A saved ad can be deleted, and its match reports go with it.
+- **No limit on the calls.** Everyone who can reach the app can spend the Mistral quota.
+- **No way to delete a CV** from the page. A saved ad can be deleted, and its match reports go with it.
 - **No HTTPS** in the nginx configuration, and texts are not encrypted in the database.
 - The database password in the repository is for development, and Compose opens port 5433 on your computer.
 
-So for now, run RoleLens on your own computer only.
+So keep that version on your own computer. The one for other people is described next.
+
+## Online
+
+The same code can serve people who don't know each other. One switch changes it: the Spring profile `online`. The
+[Dockerfile](../Dockerfile) of the root puts the page and the API in one image, with the switch inside, so that a host
+can't forget it.
+
+| | On your own computer | Online |
+|---|---|---|
+| Who sees what | One space, for everybody who can reach the app | One space for each browser |
+| How long it stays | Until you delete it | One day |
+| What the model reads | As much as you ask for | 25 texts a day for each visitor, 100 for everybody together |
+| A setting is missing | Default values, and nothing is read without a key | The application doesn't start, and says which one |
+| Classes | `LocalVisitorFilter`, `NoDailyLimit` | `OnlineVisitorFilter`, `OnlineDailyLimit`, `DailyDeletion`, `OnlineSettings`, `DatabaseUrl` |
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>its cookie holds a secret"]
+    host["The host<br/>HTTPS"]
+    subgraph image["One container"]
+        filter["OnlineVisitorFilter<br/>whose request is it?"]
+        app["The page and the API"]
+        limit["OnlineDailyLimit<br/>one more reading today?"]
+        deletion["DailyDeletion<br/>every 10 minutes"]
+    end
+    db[("PostgreSQL")]
+    mistral["Mistral API"]
+
+    browser --> host --> filter --> app --> limit --> mistral
+    app --> db
+    limit -->|"counts"| db
+    deletion --> db
+```
+
+**How to read it.** From left to right, a request that needs the model. Opening what is already read stops at the database,
+and counts for nothing.
+
+- **A space without an account.** The page arrives with a cookie that holds a random secret of 256 bits. The database only
+  knows its fingerprint, so a stolen copy of the database opens nobody's space. Another browser, or the same one without
+  its cookie, gets an empty space. The id of somebody else's ad answers `404`, as if it didn't exist.
+- **One day.** An ad goes a day after it was saved, a CV a day after it was last uploaded, with the reports made from them.
+  `DailyDeletion` looks every ten minutes, and as soon as the application starts.
+- **Two limits a day.** An ad, a CV and a report each count as one reading, even when the model fails. The limit of a
+  visitor shares fairly, the one of everybody bounds the bill. The day ends at midnight, UTC.
+
+### What a host must give
+
+The host is Fly.io, set in [fly.toml](../fly.toml). [Going online](going-online.md) has the steps and the price. Another host would have to give the same:
+
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | The database and its login in one line, `postgresql://user:password@host/name`, as hosts write it. `DatabaseUrl` cuts it for Java |
+| `MISTRAL_API_KEY` | The key of the model |
+| `PORT` | Only if the host chooses the port. 8080 otherwise |
+| `ROLELENS_DAILY_LIMIT_VISITOR`, `ROLELENS_DAILY_LIMIT_EVERYONE` | Only for other limits than 25 and 100 |
+
+It must also give:
+
+- **HTTPS.** Browsers refuse the cookie without it.
+- **A machine that never sleeps.** The application deletes the texts itself. If the host stops it when nobody comes, they stay past the day that
+  the page promises.
+- **512 MB of memory.** The application takes about 200 MB once started, and about 300 MB while 80 PDFs of 5 MB arrive at the
+  same moment. It [reads three at a time](decisions.md#three-cvs-at-a-time).
+- **130 seconds for an answer**, the longest that a match can take.
+
+`/actuator/health/readiness` says when the application is ready. `/actuator/health` asks the database too: with that one, a
+short stop of the database would hide the page and its messages.
+
+### A start on a slow processor
+
+A shared processor is cheap because it is slow most of the time: at Fly.io, a new machine works at full speed for 5 seconds,
+then at a sixteenth of it. A normal start of the application takes 20 seconds of work, so it would take minutes there.
+
+So the [Dockerfile](../Dockerfile) starts the application once while it builds the image, with an empty PostgreSQL beside it, and Java
+keeps the classes that it loaded in a file, `app.jsa`. With this file and the light compiler of Java, a start takes 8 seconds
+of work. In a trial with the limits of Fly.io, the application was ready after 52 seconds. Before, it still wasn't after 100.
+
+If the file doesn't fit the application any more, Java starts without it, slowly, and says in the first lines of the logs: "Unable
+to use shared archive".
+
+### What the readings cost
+
+With `mistral-small-2603`, a reading costs about 0.1 cent. In December 2026 its price was $0.15 for a million tokens sent,
+and $0.60 for a million received ([prices](https://mistral.ai/pricing/api/)). So 100 readings cost about 10 cents, and a month
+of full days about 3 dollars.
+
+Somebody who sends the longest texts on purpose can make a reading cost a few cents, and a full day a few dollars. A
+spending limit in the account at Mistral is the last protection, and the only one that covers a mistake in this code.
+
+### Try it at home
+
+```bash
+docker compose -f docker-compose.online.yml up --build
+```
+
+Then open <http://localhost:8090>. It takes the key from `.env` and needs no other setting. It never touches your own ads and
+CV: its database is in memory, and everything in it is gone when it stops.
+
+What this version doesn't protect against is in [status](status.md#what-the-online-version-doesnt-do).
 
 ## Five rules that shape the code
 

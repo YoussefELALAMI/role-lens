@@ -86,6 +86,7 @@ Spring's `RestClient`:
 {
   "model": "mistral-small-2603",
   "temperature": 0,
+  "max_tokens": 8000,
   "messages": [
     {"role": "system", "content": "You read a text pasted by a job seeker and return what the j…"},
     {"role": "user",   "content": "<ad>\nBackend Developer, Java (M/F/X)\n…\n</ad>"}
@@ -99,6 +100,7 @@ Spring's `RestClient`:
 
 - **`temperature` 0** asks for the most likely answer each time, instead of a varied one. It makes answers steadier, not
   identical: see [how steady it is](#how-steady-and-how-long).
+- **`max_tokens`** is a limit that no normal answer reaches. It bounds the price of a call, whatever the text says.
 - **`response_format`** sends a JSON schema, a description of the exact shape of the answer. The model then answers in
   JSON with those fields, instead of a text that would have to be taken apart.
 - **No conversation is kept.** Each reading is a new request that contains everything.
@@ -130,7 +132,10 @@ less than or equal to 50") and asks for a corrected answer.
 | Status `5xx` or `429` (too many requests) | Waits 1 second, tries once more |
 | An answer that isn't JSON, such as the page of a proxy | Waits 1 second, tries once more |
 | Another `4xx`, such as a wrong key | Fails at once: the same request would fail again |
-| A normal answer without any content | Fails at once |
+| A normal answer without any content | Waits 1 second, tries once more |
+
+Almost all of these are tried in `MistralClientTest`, against a small server that behaves this badly on purpose. The two about the key are tried in
+`MistralProfileExtractorTest`.
 
 A failure is a `ModelProcessingException`. The services expect it: the ad or the CV stays saved, and the page says that it
 could not be read. What each service then does is in [backend](backend.md#the-services).

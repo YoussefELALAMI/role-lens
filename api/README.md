@@ -22,6 +22,8 @@ On Windows, use `.\mvnw.cmd` instead of `./mvnw`. On Linux and macOS, run `chmod
 
 To have texts read, set `MISTRAL_API_KEY` in this terminal first. Without it, ads and CVs are saved but not read. All settings are in
 [application.properties](src/main/resources/application.properties), and explained in [architecture](../docs/architecture.md#configuration).
+What changes on the internet is in [application-online.properties](src/main/resources/application-online.properties), and in
+[Online](../docs/architecture.md#online).
 
 To try something without touching your data, start it on a temporary database, deleted when you stop it:
 
@@ -42,6 +44,8 @@ Check that it answers: <http://localhost:8081/actuator/health>.
 | `POST /api/cv` | Receives a PDF, returns its text and the skills it shows |
 | `GET /api/cv/current` | Returns the last CV uploaded, or `204` when there is none |
 | `POST /api/postings/{id}/match` | Compares a saved ad with the last CV: what is covered, what is missing, and a score |
+
+Online, all of them are about the ads and the CV of one visitor, found with a cookie.
 
 ```bash
 curl http://localhost:8081/api/postings
@@ -68,7 +72,7 @@ src/main/java/com/rolelens/api/job/
   utilities/    small functions: fingerprint, months of experience, names of technologies, score
   exception/    errors, and how they leave the API
 src/main/resources/
-  application.properties
+  application.properties, application-online.properties
   db/migration/   the tables, one SQL file per change
   prompts/        the instructions and the JSON schemas sent to the model
 src/test/java/    the tests, and support/ with the fake models and the PDF maker

@@ -61,10 +61,12 @@ surrounds what it gets, so that a PDF can be dropped anywhere on that side. On t
 | [components/MarkedText.tsx](../web/src/components/MarkedText.tsx) | A text with marks, and the notes in the margin |
 | [components/NotStated.tsx](../web/src/components/NotStated.tsx) | The facts that the ad doesn't give |
 | [components/SavedAds.tsx](../web/src/components/SavedAds.tsx) | The saved ads, each with a button to open it and one to delete it |
+| [components/Privacy.tsx](../web/src/components/Privacy.tsx) | What happens to the texts, in two sentences under the place where a CV is chosen |
 | [components/Example.tsx](../web/src/components/Example.tsx) | A sample result, before there is a real one |
 | [marks.ts](../web/src/marks.ts) | Finds the place of each finding in a text |
 | [messages.ts](../web/src/messages.ts) | What to say when something fails |
 | [labels.ts](../web/src/labels.ts) | Counts in words, such as "13 skills found" |
+| [online.ts](../web/src/online.ts) | Is this page the one for the internet, or the one for your own computer? |
 | [focus.ts](../web/src/focus.ts) | Moves the keyboard to a result that has just appeared |
 | [api/httpClient.ts](../web/src/api/httpClient.ts) | Every HTTP call goes through it |
 | [api/postings.ts](../web/src/api/postings.ts), [api/cvService.ts](../web/src/api/cvService.ts), [api/matches.ts](../web/src/api/matches.ts) | One function per endpoint, and the types of the answers |
@@ -241,10 +243,14 @@ file names the Java classes. TypeScript checks that the page uses these types we
 | A saved ad can't be opened or deleted | A sentence under its line of the list |
 | The list of saved ads fails | "Could not load saved ads." with a "Try again" button |
 | Ad over 30,000 characters, CV over 5 MB | Refused by the page, nothing is sent |
-| API broken or unreachable (`5xx`, no network) | A plain sentence. "Bad Gateway" helps nobody |
+| The model is down, too many CVs arrive at once, or the readings of the day are used (`503`, `429`) | The API's own sentence. The text stays in the box |
+| API broken or unreachable (other `5xx`, no network) | A plain sentence. "Bad Gateway" helps nobody |
+| Something in front of the API answers in its place | The same plain sentence: only a message of our API is ever shown |
 
 `CV_REFUSALS` finds its sentence by the exact words of the API. If a message changes in `CvService`, change it here too, or the
 person sees the API's words.
+
+**On a small screen, a refused ad comes back in front,** even when the CV was showing: its reason would be hidden otherwise.
 
 **Deleting asks first.** The bin of a saved ad opens a question in its line, "Delete this ad and its report for good?", with "Keep it" ready
 under the keyboard. There is no way back after "Delete".
@@ -272,12 +278,27 @@ Each view comes back where it was left, so that going from the report to the ad 
 results take the focus when nobody is typing, errors are announced, and the text carries the language of the ad. Animations stop when
 the system asks for less motion, and the marks use the system's colours in high contrast mode.
 
+## The page online
+
+The same page is built twice, with one difference: what it says about the texts. The [Dockerfile](../Dockerfile) of the root sets `VITE_ONLINE=true`
+while it builds, and `isOnline()` reads it.
+
+| | On your own computer | Online |
+|---|---|---|
+| Under the place for the CV | RoleLens keeps your CV and your ads on this computer. | No other visitor can open your CV or your ads. RoleLens deletes them after a day, and from its backup about a day later. |
+| An empty list of ads | Every ad you read is kept here. | Every ad you read is kept here for a day. |
+
+Both then say that the text goes to Mistral AI, contact details included, and for how long it is kept there. These sentences are promises: when the
+code behind them changes, they must follow.
+
+The page doesn't know its visitor. The cookie is out of reach of scripts, and the browser sends it by itself with each call.
+
 ## What the page doesn't have
 
 - **No address for a result.** Reloading the page goes back to the start. The CV and the saved ads are still there, and opening an ad
   shows its report again.
 - **No list of CVs.** The last one uploaded is the current one, and it can't be deleted from the page.
-- **No sign-in**, because the API has none.
+- **No sign-in**, because the API has none. Online, the browser itself opens the space.
 - **No time limit on a call.** The page waits as long as the browser and the web server do.
 - **The profile is mostly unused.** Of the CV's profile, only the skills are shown.
 

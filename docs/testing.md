@@ -1,6 +1,6 @@
 # Testing
 
-RoleLens has 1,074 automated tests: 850 for the API and 224 for the page. This guide explains what each kind of test proves, whether the
+RoleLens has 1,171 automated tests: 932 for the API and 239 for the page. This guide explains what each kind of test proves, whether the
 project uses BDD, how the language model is replaced, and what nothing tests yet. Apart from them, [an eval](#the-eval) compares the match reports
 with the verdicts of a person.
 
@@ -9,14 +9,17 @@ with the verdicts of a person.
 | | Unit tests of the API | Integration tests of the API | Tests of the page |
 |---|---|---|---|
 | **Question** | Is this class right? | Do the parts work together, from the HTTP request to the row? | Does the page do what the person expects? |
-| **Number** | 777 | 73 | 224 |
+| **Number** | 832 | 100 | 239 |
 | **Names** | `…Test`, `…Tests` | `…IT` | `*.test.ts`, `*.test.tsx` |
 | **What is real** | One class, or a few | Spring, the controllers, the services, PostgreSQL | The React components |
 | **What is replaced** | Repositories, model | The model | The network calls |
 | **Tools** | JUnit, AssertJ, Mockito | The same, plus MockMvc and Testcontainers | Vitest, Testing Library, jsdom |
 | **Run by** | Maven Surefire | Maven Failsafe | `npm test` |
 
-There is no end-to-end test: nothing opens a browser on the real page with the real API behind it.
+There is no end-to-end test: nothing opens a browser on the real page with the real API behind it. The [online version](architecture.md#online)
+was tried that way by hand on 29 December 2026, with two visitors and the real model. The same day, its image was tried with the limits of the
+machine that will run it: a slow processor, 460 MB of memory, a database that sleeps or stops, 80 CVs of 5 MB at once, and a new version that
+arrives during a reading.
 
 ## Does RoleLens use BDD?
 
@@ -121,8 +124,10 @@ of the client replace only the network: they test the request, the retry and the
 |---|---|---|
 | The model, for the whole app | `FakePostingExtractor`, `FakeProfileExtractor`, `FakeMatcher`, marked `@Primary` so that Spring prefers them | [support/](../api/src/test/java/com/rolelens/api/support/) |
 | The Mistral server | `MockRestServiceServer` | `MistralPostingExtractorTest`, `MistralProfileExtractorTest`, `MistralMatcherTest` |
+| The Mistral server on a bad day | A small real server that never answers, stops in the middle or sends nonsense | `MistralClientTest` |
 | The database, in unit tests | Mockito mocks of the repositories | `CvServiceTest`, `JobPostingServiceTest`, `CvAnalysisServiceTest`, `MatchServiceTest` |
-| Today's date | `Clock.fixed` | `CvAnalysisServiceTest`, `MatchServiceTest` |
+| Today's date | `Clock.fixed` | `CvAnalysisServiceTest`, `MatchServiceTest`, `OnlineDailyLimitTest` |
+| The passing of a day | The dates of the rows are moved back | `OnlineIT` |
 | The API, for the page | `vi.mock` on the seven functions of `web/src/api/`, one per endpoint | [App.test.tsx](../web/src/App.test.tsx) |
 
 Our fakes can do more than answer: `willFail()` makes the model fail, `changePromptTo("…")` simulates a new prompt, and `calls()` proves that an ad
@@ -158,9 +163,11 @@ sequenceDiagram
     T->>D: the container is deleted
 ```
 
-**How to read it.** The four integration classes and `ApiApplicationTests` have different settings, so each starts its own application and its own
-container: five in a full run. `MockMvc` gives the request to Spring directly, without a real network. What belongs to the web server itself, such as its
+**How to read it.** The six integration classes and `ApiApplicationTests` have different settings, so each starts its own application and its own
+container: seven in a full run. `MockMvc` gives the request to Spring directly, without a real network. What belongs to the web server itself, such as its
 limit on the size of an upload, is therefore not tested.
+
+`OnlineIT` starts the application as it runs [online](architecture.md#online), with smaller limits. The others run it as on your own computer.
 
 ## What is tested, feature by feature
 
@@ -170,8 +177,8 @@ limit on the size of an upload, is therefore not tested.
 |---|---|---|---|
 | Saving, opening and deleting an ad | `JobPostingControllerIT` (35), `JobPostingServiceTest` (2) | Both limits, refused texts, the same ad again, a model that fails, a new prompt, two requests at once, an ad that is already gone | |
 | Deciding what an ad asks for | `PostingGroundingTest` (36) | Each rule, with examples in English and French | Whether a label is right: that is the model's word |
-| Uploading a CV | `CvServiceTest` (34), `CvControllerIT` (14) | Every refusal, the same file again, names of files | Two uploads of the same new file at once; Spring's own size limit |
-| The text of a PDF | `CvTextStripperTest` (2) | One line of the text per line of the page, also with a font that glued them | CVs in columns |
+| Uploading a CV | `CvServiceTest` (40), `CvControllerIT` (14) | Every refusal, the same file again, names of files, many files at once | Two uploads of the same new file at once; Spring's own size limit |
+| The text of a PDF | `CvTextStripperTest` (4) | One line of the text per line of the page, also with a font that glued them; the reading stops when there is too much text | CVs in columns |
 | Reading a CV, and finding it again | `CvAnalysisServiceTest` (9), `CvProfileIT` (8) | A new upload replaces the profile, a failure keeps the last one, the current CV is the last uploaded, an older reading says so | |
 | Deciding which skills a CV has | `ProfileGroundingTest` (14) | Names that the CV doesn't have are dropped, missed ones are added, each is kept once with its best line, invented months are taken away | Whether jobs, years and degrees are true to the CV |
 | Counting experience | `ExperienceMonthsTest` (26), `CvDateTest` (13) | Overlaps, current jobs, years without months, dates that the CV doesn't have | |
@@ -179,10 +186,16 @@ limit on the size of an upload, is therefore not tested.
 | Deciding what a CV covers | `MatchGroundingTest` (67), `RequiredExperienceTest` (56), `LanguageLevelTest` (23), `FitScoreTest` (12) | Each rule: the proof, the name, the years, the languages, what is left to check, the score | Whether a line really shows the requirement: that is the model's word |
 | Deciding which jobs count towards the years | `YearsOfExperienceTest` (39), `JobLinesTest` (18), `DeveloperJobsTest` (40) | What the names settle, what is asked about each job, the lines of a job, the titles of developers, when it is a knock-out | Whether two trades are the same: that is the model's word |
 | Finding a name, a date or a quote in a CV | `CvTechnologiesTest` (251), `CvTextTest` (49) | Other spellings, other names, kinds of tools, words that only look like a name, quotes over two lines, ways to write a month | A name that the table doesn't have |
-| Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (9), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | Status `429`, no answer in time, an answer that isn't JSON |
+| Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (9), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | |
+| Mistral on a bad day | `MistralClientTest` (9) | No answer in time, an answer that stops in the middle, a cut connection, nobody at that address, too many calls, a web page, nothing inside, never the right shape: always one more try, then a clean failure | |
+| [Online](architecture.md#online): each visitor apart | `OnlineIT` (22), `OnlineVisitorFilterTest` (16) | Two visitors with the same ad and the same file, somebody else's ad doesn't exist, the cookie and what the database knows of it | A real browser and real HTTPS |
+| Online: the limits of the day | `OnlineIT`, `OnlineDailyLimitTest` (5) | A refusal saves nothing, what is read stays open, two requests can't both take the last reading, when to come back | |
+| Online: the deletion | `OnlineIT` | After a day, not before, with everything made from the texts; at the start, then every ten minutes | |
+| Going online | `OnlineSettingsTest` (4), `DatabaseUrlTest` (12), `OnlineIT` | The application refuses to start with something missing, and names it; the address that a host gives, with a password that is never repeated; patience with a small database | The image: its build starts it once, and no test does. `fly.toml` |
+| A database from before the visitors | `SavedBeforeVisitorsIT` (5) | The ads, the CV and the report are still there; at home there is no cookie, and nothing is deleted by itself | |
 | The shape of answers | One test in each of these three `Mistral…Test` classes, with `SchemaAssertions` | The schema files and the Java records have the same fields | |
 | Comparing the reports with the verdicts of a person: [the eval](#the-eval) | `VerdictTest` (12), `EvalResultTest` (13), `EvalRunTest` (5) | The limits of each verdict, a gap found from a few words of the ad, the totals, the files of the example | Whether the reports are right: that is what a run of the eval shows |
-| Errors | `ApiExceptionHandlerTest` (3) | An unexpected error says nothing about the inside | |
+| Errors | `ApiExceptionHandlerTest` (4) | An unexpected error says nothing about the inside, a refusal keeps its headers | |
 | Small functions | `ContentHasherTest` (5), `ControlCharactersTest` (3), `PostingTitleExtractorTest` (7) | Their edge cases | |
 | Starting | `ApiApplicationTests` (1) | The application starts and the entities match the tables | |
 
@@ -190,14 +203,15 @@ limit on the size of an upload, is therefore not tested.
 
 | Feature | Tests | What they prove | Not tested |
 |---|---|---|---|
-| The whole page | `App.test.tsx` (59) | Reading an ad, uploading a CV, the CV of the last visit, the report, opening and deleting an ad, late answers, errors, small screens | The real API |
+| The whole page | `App.test.tsx` (61) | Reading an ad, uploading a CV, the CV of the last visit, the report, opening and deleting an ad, late answers, errors, small screens | The real API |
 | The report | `MatchPanel.test.tsx` (17) | The order of the groups, the score, what is written when a condition isn't met, the line of the CV | |
-| The saved ads | `SavedAds.test.tsx` (11) | Opening, the question before deleting, the keyboard, errors under the right line | |
+| The saved ads | `SavedAds.test.tsx` (13) | Opening, the question before deleting, the keyboard, errors under the right line, for how long they are kept | |
+| What is said about the texts | `Privacy.test.tsx` (2) | The two promises, at home and online | That the API keeps them |
 | Finding the words | `marks.test.ts` (34) | The right place for each requirement, and every place of each skill | |
 | A marked text | `MarkedText.test.tsx` (15) | Selecting, filtering, showing a line, a text that looks like HTML stays text | |
 | The two documents | `PostingPanel.test.tsx` (13), `CvPanel.test.tsx` (8) | Facts, "Not stated", messages | |
 | Choosing a PDF | `CvUploader.test.tsx` (24) | The button, drag and drop, files dropped beside, an outdated CV | |
-| Messages | `messages.test.ts` (21) | Each refusal has a sentence that helps | That the API still uses the same words |
+| Messages | `messages.test.ts` (30) | Each refusal has a sentence that helps, and only our API's own words are shown | That the API still uses the same words |
 | Calls | `httpClient.test.ts` (10), `cvService.test.ts` (6), `postings.test.ts` (4), `matches.test.ts` (2) | Addresses, bodies, errors, answers without a body | |
 
 These tests look for things the way a person does: a button by its name, a title by its text. A few look at a CSS class, when nothing else shows a
@@ -210,7 +224,7 @@ state: `is-selected` on a mark, `is-dragging` on the drop zone. One test refuses
   [how many skills are found](reading-with-a-model.md#how-many-skills-are-found) and
   [how often a match is right](reading-with-a-model.md#how-often-a-match-is-right).
 - **The look.** jsdom has no layout: a broken style passes.
-- **The page and the API together**, and the Docker images with the nginx rules.
+- **The page and the API together**, and the three Docker images, with the nginx rules in one of them.
 - **Coverage.** No tool measures it, so this page gives no percentage.
 
 ## The eval
@@ -319,14 +333,15 @@ On Windows, use `.\mvnw.cmd`, and in PowerShell put quotes around each `-D` opti
 
 ## Continuous integration
 
-[ci.yml](../.github/workflows/ci.yml) runs at every push, on any branch, in two jobs side by side:
+[ci.yml](../.github/workflows/ci.yml) runs at every push, on any branch. The first two jobs go side by side, the third one waits for both:
 
 | Job | Steps |
 |---|---|
 | `api` | Java 21, `./mvnw verify`, with real PostgreSQL containers |
 | `web` | Node 22, `npm ci`, `npm test`, `npm run build` |
+| `deploy` | Only on `main`, and only when the variable `FLY_DEPLOY` of the repository says `true`: Fly.io builds the image and [puts it online](going-online.md#6-every-push) |
 
-It doesn't run ESLint, doesn't build the Docker images and doesn't deploy anything.
+It doesn't run ESLint. The Docker images are only built by the last job.
 
 ## Adding a test
 

@@ -11,7 +11,8 @@ texts, it highlights the words that it relies on.
 <sub>The running app, with an invented ad and an invented CV.</sub>
 
 > **Status: work in progress.** RoleLens reads job ads and CVs, compares them and shows the result. It runs
-> on your own computer: there is no online version yet. See [what works today](#what-works-today).
+> on your own computer. The version for the internet is ready, but not published yet. See
+> [what works today](#what-works-today).
 
 ## Why
 
@@ -38,6 +39,7 @@ The check has limits, for example the degrees of a CV. They are listed in
 | Match report | Done | What the CV covers, in part or not at all, with the line that proves it, and a score |
 | Highlighted page | Done | Marks in the text and notes in the margin, on a phone or a wide screen |
 | Saved job ads | Done | Opened again with their report, or deleted. The last CV is kept too |
+| Online version | Ready, not published | No account: each browser has a space of its own, everything is deleted after a day, and the model reads a limited number of texts each day |
 | CV readiness checks (ATS), mock interview, accounts, browser extension | Not started | Later |
 
 The full picture, with known problems and technical debt, is in [status](docs/status.md).
@@ -68,8 +70,8 @@ only part that reaches the database and the model. `web`, `api` and `postgres` a
 | [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
 | Database | PostgreSQL 17, Flyway | Ads, texts of CVs, what was read in them, and match reports |
 | Model | Mistral, `mistral-small-2603` | Reads the texts and answers in a fixed JSON shape |
-| Tests | JUnit, Testcontainers, Vitest, Testing Library | 850 tests for the API, 224 for the page |
-| CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page, at every push |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 932 tests for the API, 239 for the page |
+| CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page at every push, then the deployment of `main`, once it is turned on |
 
 ## Run it
 
@@ -100,9 +102,21 @@ You need Docker with Compose, and a [Mistral API key](https://console.mistral.ai
 Without a key the app still runs: ads and CVs are saved, but nothing is highlighted. `docker compose down`
 stops everything and keeps your data.
 
-> **Keep it on your own computer.** There are no accounts: anyone who can reach the app sees the same saved
-> ads and the last CV. The text of each CV is stored unencrypted in the database (the PDF is not kept), and
-> texts are sent to Mistral to be read.
+> **Keep this version on your own computer.** There are no accounts: anyone who can reach the app sees the
+> same saved ads and the last CV. The text of each CV is stored unencrypted in the database (the PDF is not
+> kept), and texts are sent to Mistral to be read.
+
+### The version for the internet
+
+It is the same code with one switch, in one image that has the page and the API. To try it beside the other one:
+
+```bash
+docker compose -f docker-compose.online.yml up --build
+```
+
+Then open <http://localhost:8090>. Its database is empty, and gone when it stops. How it keeps strangers apart, what a
+host must give it and what the readings cost are in [architecture](docs/architecture.md#online). How to publish it on Fly.io is
+in [going online](docs/going-online.md).
 
 ## Develop
 
@@ -150,7 +164,10 @@ web/                 the React page
   src/                 App.tsx (state and calls), useCv.ts, useMatch.ts, components/, api/, marks.ts (the highlights)
 docs/                the guides
 extension/           reserved for a browser extension, empty for now
-docker-compose.yml   the database, the API and the page together
+docker-compose.yml   the database, the API and the page together, on your own computer
+Dockerfile           the version for the internet: the page and the API in one image
+docker-compose.online.yml   the same version, to try it at home
+fly.toml             the machine that runs it, at Fly.io
 ```
 
 ## Documentation
@@ -163,6 +180,7 @@ docker-compose.yml   the database, the API and the page together
 | [Backend](docs/backend.md), [Frontend](docs/frontend.md), [Database](docs/database.md) | Each part from the inside |
 | [Testing](docs/testing.md) | What the tests prove, and whether this is BDD |
 | [Decisions](docs/decisions.md) | Why each choice was made, and what it costs |
+| [Going online](docs/going-online.md) | The steps to publish it on Fly.io, the price, and how to stop it |
 | [Status](docs/status.md) | What works, what is missing, what is fragile |
 
 The [docs folder](docs/README.md) has a reading order and a glossary. Each part also has its own README:
@@ -170,9 +188,9 @@ The [docs folder](docs/README.md) has a reading order and a glossary. Each part 
 
 ## Roadmap
 
-1. **Evaluation:** compare the reports with a person's own verdicts on real ads. [The command](docs/testing.md#the-eval) is ready, the
+1. **First version online.** It works at home and its host is chosen. [Some things are left](docs/status.md#before-it-goes-online), starting with an account there.
+2. **Evaluation:** compare the reports with a person's own verdicts on real ads. [The command](docs/testing.md#the-eval) is ready, the
    verdicts are not.
-2. **First version online.**
 
 Later: CV readiness checks, a mock interview built from the ad, accounts and a browser extension.
 

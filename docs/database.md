@@ -17,10 +17,11 @@ erDiagram
 
     job_posting {
         uuid id PK
+        text visitor "local, or a fingerprint"
         text source "PAGE, PASTE, GREENHOUSE or LEVER"
         text source_url "optional"
         text raw_text
-        bytea content_hash UK
+        bytea content_hash "once for each visitor"
         text extraction_status "PENDING, DONE or NOT_A_JOB_AD"
         jsonb extracted "optional"
         text title "optional"
@@ -34,8 +35,9 @@ erDiagram
 
     cv {
         uuid id PK
+        text visitor "local, or a fingerprint"
         text file_name
-        bytea file_sha256 UK
+        bytea file_sha256 "once for each visitor"
         smallint page_count
         text raw_text
         jsonb links "always empty today"
@@ -66,13 +68,21 @@ erDiagram
         text schema_version
         timestamptz created_at
     }
+
+    model_usage {
+        date day PK
+        text visitor PK
+        integer readings
+    }
 ```
 
 **How to read it.** `PK` is the primary key, `UK` a value that can't be there twice, `FK` a link to another table. The lines say that
-a CV has zero or one profile, and that an ad and a CV can each have several reports.
+a CV has zero or one profile, and that an ad and a CV can each have several reports. `model_usage` stands alone.
 
 ### `job_posting`: one row per ad
 
+- `visitor` says whose ad it is. On your own computer it is always `local`. [Online](architecture.md#online) it is the fingerprint of the
+  secret that the browser holds.
 - `raw_text` is the pasted text, and `extracted` what was kept from it.
 - `content_hash` is the fingerprint that recognises the same ad.
 - `extraction_status` says where the row is in its life (see below).
@@ -80,6 +90,7 @@ a CV has zero or one profile, and that an ad and a CV can each have several repo
 
 ### `cv`: one row per file
 
+- `visitor` is the same as for an ad. `cv_profile` and `match_report` don't have one: they belong to a CV or an ad, which has it.
 - `file_sha256` recognises the same file.
 - `raw_text` is the text that came out of the PDF, the last time this file was uploaded. The PDF itself is not kept.
 - `file_name` is shown on the page, next to the text.
@@ -102,6 +113,13 @@ a CV has zero or one profile, and that an ad and a CV can each have several repo
 - `unverified_quotes` counts the claims of the model whose proof wasn't in the CV. If it grows after a change, the new prompt is worse.
 - A row never changes. Another CV, another prompt or another month gives another row.
 - Deleting an ad or a CV deletes its reports (`ON DELETE CASCADE`).
+
+### `model_usage`: what the model read today
+
+- Only used online, for the [two limits of the day](architecture.md#online). On your own computer it stays empty.
+- One row for each visitor who had something read, and one named `everyone` for all of them together.
+- `readings` counts the ads, the CVs and the reports, each as one. The deleted ones and the failures stay counted.
+- The rows of the days before are deleted.
 
 ## The life of an ad's row
 
@@ -141,6 +159,7 @@ An **entity** is a class whose objects are rows. A **repository** is an interfac
 | `cv` | `Cv` | `CvRepository` |
 | `cv_profile` | `CvProfileEntity` | `CvProfileRepository` |
 | `match_report` | `MatchReport` | `MatchReportRepository` |
+| `model_usage` | None | `ModelUsageRepository`, a class with two lines of SQL |
 
 - **JSON columns** are Jackson `JsonNode` fields with `@JdbcTypeCode(SqlTypes.JSON)`.
 - **Ids are made in two ways:** the database makes the id of an ad (`GenerationType.IDENTITY`), Hibernate makes the id of a CV
@@ -153,23 +172,29 @@ An **entity** is a class whose objects are rows. A **repository** is an interfac
 
 | Method | Used for | Helped by |
 |---|---|---|
-| `JobPostingRepository.findByContentHash` | Is this ad already saved? | The unique index on `content_hash` |
-| `JobPostingRepository.findByExtractionStatusNotOrderByCreatedAtDesc` | The list, without refused texts | `job_posting_newest` |
-| `CvRepository.findByFileSha256` | Is this file already saved? | The unique index on `file_sha256` |
-| `CvRepository.findFirstByOrderByUploadedAtDesc` | Which CV is the current one, for a match and when the page opens? | `cv_newest` |
+| `JobPostingRepository.findByVisitorAndContentHash` | Is this ad already saved? | The unique index on `visitor` and `content_hash` |
+| `JobPostingRepository.findByVisitorAndExtractionStatusNotOrderByCreatedAtDesc` | The list, without refused texts | `job_posting_newest` |
+| `JobPostingRepository.findByVisitorAndId` | Opening an ad, or comparing it | The primary key |
+| `JobPostingRepository.deleteByVisitorAndId` | Deleting an ad | The primary key. PostgreSQL finds its reports with `match_report_posting_cv` |
+| `JobPostingRepository.existsByVisitorAndId` | A report was refused: is it because its ad was deleted in the meantime? | The primary key |
+| `CvRepository.findByVisitorAndFileSha256` | Is this file already saved? | The unique index on `visitor` and `file_sha256` |
+| `CvRepository.findFirstByVisitorOrderByUploadedAtDesc` | Which CV is the current one, for a match and when the page opens? | `cv_newest` |
 | `MatchReportRepository.findByInputHash` | Is this comparison already made? | The unique index on `input_hash` |
-| `JobPostingRepository.deleteById` | Deleting an ad | The primary key. PostgreSQL finds its reports with `match_report_posting_cv` |
-| `JobPostingRepository.existsById` | A report was refused: is it because its ad was deleted in the meantime? | The primary key |
-| `findById`, `save` | Everything else | The primary keys |
+| `JobPostingRepository.deleteSavedBefore`, `CvRepository.deleteUploadedBefore` | Online, the deletion after a day | None: these tables hold one day of texts |
+| `ModelUsageRepository.addOne` | Online, is there a reading left today? | The primary key |
+| `save`, and the profile of a CV | Everything else | The primary keys |
+
+**A lookup made for a request always takes the visitor.** With an id alone, one person could open the ad of another. A report has no visitor, but
+the ids of its ad and of its CV are part of `input_hash`.
 
 Spring Data reads the name of a method and writes the SQL: `findBy…Not…OrderByCreatedAtDesc` becomes `WHERE … <> ? ORDER BY created_at
-DESC`. There is no SQL in the Java code.
+DESC`. Only two things are written by hand: the deletions by date, and `ModelUsageRepository`. There, looking at a count and adding to it must be
+one step, or two requests at the same moment could both take the last reading.
 
-An index is a sorted copy of a column that makes finding fast. `job_posting_newest` keeps the ads sorted by date. The page asks for
+An index is a sorted copy of a column that makes finding fast. `job_posting_newest` keeps the ads of each visitor sorted by date. The page asks for
 every ad, so on a small table PostgreSQL prefers to read it whole and sort it. `cv_newest` does the same for CVs,
 where only the first one is needed. The two indexes of `match_report` are for deleting: PostgreSQL makes no index for a foreign key by
-itself, so without them it would read the whole table to find the reports of an ad or of a CV. `match_report_cv` waits for the day a CV can be
-deleted.
+itself, so without them it would read the whole table to find the reports of an ad or of a CV.
 
 ## What the database refuses by itself
 
@@ -177,7 +202,9 @@ The code checks everything before it saves, and the tables check again. A mistak
 
 | Rule | Written as |
 |---|---|
-| The same ad, file or comparison is stored once | `UNIQUE` on `content_hash`, `file_sha256` and `input_hash` |
+| A visitor has the same ad or the same file only once | `UNIQUE` on `visitor` with `content_hash`, and with `file_sha256` |
+| The same comparison is stored once | `UNIQUE` on `input_hash` |
+| An ad and a CV belong to somebody | `NOT NULL` on `visitor`, without a default value |
 | `source` and `extraction_status` have one of the known values | `CHECK (… IN (…))` |
 | A score is between 0 and 100, or empty | `CHECK (fit_score BETWEEN 0 AND 100)` |
 | A profile has its CV, and a report has its ad and its CV | `REFERENCES … ON DELETE CASCADE` |
@@ -199,6 +226,9 @@ There is no `@Transactional` around the whole work, because the model can take a
 
 If the application stops between the two, the ad stays `PENDING` and the CV has no profile. Doing the same action again repairs it.
 
+Online, one more write comes before these: the reading is counted in `model_usage`, for the visitor and for everyone. The two counts are in
+one transaction, so when the second is full the first doesn't move. A refusal therefore changes nothing at all.
+
 **Two requests at the same time.** Both can find nothing, then both insert. The unique constraint refuses the second.
 `JobPostingService.insert` and `MatchService.save` catch that and use the row of the first. `CvService` doesn't: the second upload of the same new file
 would get a `500`, and work on the next try. This comes from reading the code; no test covers it.
@@ -214,13 +244,15 @@ own, `flyway_schema_history`.
 | [V2__create_cv.sql](../api/src/main/resources/db/migration/V2__create_cv.sql) | Creates `cv` and its index |
 | [V3__create_cv_profile.sql](../api/src/main/resources/db/migration/V3__create_cv_profile.sql) | Creates `cv_profile` |
 | [V4__create_match_report.sql](../api/src/main/resources/db/migration/V4__create_match_report.sql) | Creates `match_report` and its indexes |
+| [V5__add_visitor.sql](../api/src/main/resources/db/migration/V5__add_visitor.sql) | Adds `visitor` to the ads and the CVs. What was there before belongs to `local` |
+| [V6__create_model_usage.sql](../api/src/main/resources/db/migration/V6__create_model_usage.sql) | Creates `model_usage` |
 
 **Hibernate** doesn't create anything. With `spring.jpa.hibernate.ddl-auto=validate`, it stops the application when an entity needs a
 table or a column that is missing or has another type. A forgotten migration is seen at startup, not later in a request.
 
 To change a table:
 
-1. Add a file `V5__what_it_does.sql`. Never edit a file that has already run: Flyway keeps a checksum of each and refuses to start.
+1. Add a file `V7__what_it_does.sql`. Never edit a file that has already run: Flyway keeps a checksum of each and refuses to start.
 2. Change the entity.
 3. Run `./mvnw verify`. The integration tests build the schema from zero with all the files.
 
@@ -232,8 +264,10 @@ address of a recruiter.
 - Texts are stored as they are, without encryption.
 - `cv_profile` holds no contact details: the instructions given to the model forbid them, and there is no field for them.
 - `match_report.result` quotes whole lines of the CV.
-- Nothing is deleted automatically. The page can delete a saved ad, with its reports. It can't delete a CV, nor a text that was refused
-  because it isn't an ad. To erase everything on your computer, delete the volume.
+- The page can delete a saved ad, with its reports. It can't delete a CV, nor a text that was refused because it isn't an ad.
+- **On your own computer, nothing is deleted by itself.** To erase everything, delete the volume.
+- **Online, everything is deleted after a day,** the refused texts too. Fly.io makes one backup of the database a day and keeps it for a day, so a text is
+  really gone about a day after its deletion. The page says so.
 
 ## Looking inside
 

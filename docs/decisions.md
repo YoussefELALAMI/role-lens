@@ -212,9 +212,74 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 
 ### One address for the page and the API
 
-- **Choice.** nginx, or Vite in development, passes `/api` on.
+- **Choice.** nginx, or Vite in development, passes `/api` on. Online, the API serves the page by itself.
 - **Why.** Written in `nginx.conf`: the browser only talks to one origin, so there is no CORS to configure.
 - **Price.** The same rule is in two files, one for each server.
+
+## Online
+
+The reasons of this part are in the comments of the classes named here. How it works is in [architecture](architecture.md#online).
+
+### A space for each browser, without an account
+
+- **Choice.** The page gives each browser a cookie with a random secret. Every ad and every CV belongs to the fingerprint of a secret.
+- **Why.** Anyone with the link must be able to try RoleLens at once, and nobody may open the CV of somebody else.
+- **Instead of:** accounts, which need passwords, emails and a way to get them back, for texts that stay one day; or a secret in the address of the
+  page, which ends up in histories and in shared links.
+- **Price.** The space can't follow a person to another browser. Whoever uses the same browser sees the same space. A browser that refuses cookies gets an
+  empty space at each request.
+
+### Everything goes after a day
+
+- **Choice.** An ad or a CV is deleted a day after it was given. The day is written in the code, not in a setting.
+- **Why.** The best protection of a CV is not to have it any more. The page promises a day, and a setting could make it lie.
+- **Instead of:** a longer time, or a button to delete everything. Without an account, few people would come back to press it.
+- **Price.** A visitor who comes back two days later starts again.
+
+### Two limits a day, counted in the database
+
+- **Choice.** 25 readings for each visitor, and 100 for everybody together. The count is taken before the model is asked, whatever happens next.
+- **Why.** Each reading costs money, and a visitor who deletes the cookie becomes a new one. So the first limit shares fairly, and only the second one
+  bounds the bill.
+- **Instead of:** a limit by address, which would block everybody behind the same office or school; or a count in memory, which would start again at
+  each restart.
+- **Price.** One person who insists can use up the day of everybody. The numbers were chosen for the price of a demo, not measured on real visitors.
+
+### One image, with its profile inside
+
+- **Choice.** One image has the page and the API, and always starts with the profile `online`.
+- **Why.** If the profile were a setting of the host and somebody forgot it, all the visitors would share the same CV. For the same reason, the
+  application refuses to start when a setting is missing, instead of using the values made for a computer.
+- **Instead of:** two containers like on your own computer, which cost twice as much memory and need nginx between them.
+- **Price.** Two Dockerfiles for the page, and the page can't be published without the API.
+
+### Fly.io, with one small machine in Frankfurt
+
+- **Choice.** Fly.io runs one machine of 512 MB, always on, and a small PostgreSQL next to it. Chosen on 29 December 2026. The steps are in
+  [going online](going-online.md).
+- **Why.** The application deletes the texts itself, so its machine can never sleep, which excludes the offers that stop it when nobody comes. Of the three hosts
+  compared for that, Fly.io was the cheapest, about 8 dollars a month. It has a region in the European Union, and keeps a backup of this database for one day only, which
+  suits texts that live one day.
+- **Instead of:** Render, about 13 dollars, or Clever Cloud, about 11 euros. Their backups stay three and seven days.
+- **Price.** The processor is shared, so the minutes after a deployment are slow. With one machine, a breakdown is an outage. The bill has no limit, only an
+  alert by email.
+
+### The classes of Java are prepared while the image is built
+
+- **Choice.** The build starts the application once and [keeps its classes in a file](architecture.md#a-start-on-a-slow-processor). Java also uses its light
+  compiler only.
+- **Why.** A start took 20 seconds of processor and the machine gives 5 at full speed. With the file, it takes 8.
+- **Instead of:** a faster machine, paid every month for a few minutes after each deployment; or a native program, which starts at once but takes much longer to
+  build and needs settings for the libraries that look at classes while they run, such as Hibernate.
+- **Price.** The image is 130 MB larger, and its build needs a PostgreSQL of its own. In exchange, an image whose application can't start, or whose
+  migrations fail, is never built.
+
+### Three CVs at a time
+
+- **Choice.** Three files at most are in the memory at the same moment. The others wait on the disk, for 30 seconds at most, then the visitor is asked to try again.
+- **Why.** In a trial with 512 MB, 44 of 80 files of 5 MB sent at the same moment failed. With three at a time, all of them pass, in half the time.
+- **Instead of:** a machine with more memory, which only moves the limit; or a limit on all the requests, which would also stop the people who are reading a report.
+- **Price.** In a crowd, a CV can be refused although nothing is wrong with it.
 
 ## The tests
 
@@ -241,4 +306,4 @@ The records and the first design describe a larger application. This is what dif
 | Reading the links of the PDF | Not read. `cv.links` stays empty |
 | `415` or `422` for a file that can't be read, with a code | `400`, with a sentence |
 | Reading ads from career sites too | Paste only |
-| Tables for interviews and calls to the model | Four tables: ads, CVs, profiles, match reports |
+| Tables for interviews and calls to the model | Five tables: ads, CVs, profiles, match reports, and a count of the readings of the day |

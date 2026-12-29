@@ -1,6 +1,6 @@
 # Status
 
-What works, what is half done, what doesn't exist, and what is fragile. Written on 27 December 2026 from the code itself, after running the app and its tests, and updated on 28 December 2026.
+What works, what is half done, what doesn't exist, and what is fragile. Written on 27 December 2026 from the code itself, after running the app and its tests, and updated on 29 December 2026.
 
 **In one sentence:** RoleLens reads a job ad and a CV, shows what it found in their own words, and says what the CV covers, with a score and the line that proves it.
 
@@ -20,15 +20,15 @@ code, even if a folder, a column or a constant is waiting for it.
 | Advice on the CV | Not started | None | Comes after the match |
 | Mock interview | Not started | None | |
 | Browser extension | Not started | `extension/` holds a README only | |
-| Accounts | Not started | None | Sign-in, one space per person |
-| Limits and deletion | Partial | A saved ad can be deleted, with its reports | A limit on calls, a way to delete a CV |
+| Accounts | Not started | None. Online, a cookie opens the space of each browser | Sign-in, to find a space again from another browser |
+| Limits and deletion | Done online, partial at home | `OnlineDailyLimit`, `DailyDeletion`. In both: a saved ad can be deleted, with its reports | A way to delete a CV from the page |
 | Quality of the model's readings | Partial | [The eval](testing.md#the-eval) compares whole reports with the verdicts of a person: `MatchEvalTest`, `Verdict`. [The skills](reading-with-a-model.md#how-many-skills-are-found) and [the match](reading-with-a-model.md#how-often-a-match-is-right) were measured once, outside the repository | Verdicts on real ads, and a first result |
-| Automated tests | Done, with gaps | 850 for the API, 224 for the page | [What nothing tests](testing.md#nothing-tests-these) |
-| Continuous integration | Done | `.github/workflows/ci.yml` | ESLint and the Docker images |
+| Automated tests | Done, with gaps | 932 for the API, 239 for the page | [What nothing tests](testing.md#nothing-tests-these) |
+| Continuous integration | Done | `.github/workflows/ci.yml` | ESLint. The Docker image is only built when it goes online |
 | Running on one computer | Done | `docker-compose.yml` | |
-| Online version | Not started | None | Hosting, HTTPS, secrets, backups, and the points under [Before it goes online](#before-it-goes-online) |
+| Online version | Ready, not published | [Dockerfile](../Dockerfile), [fly.toml](../fly.toml), the profile `online`: a space for each browser, everything deleted after a day, two limits a day | An account at Fly.io and a legal notice: see [Before it goes online](#before-it-goes-online) |
 
-**Next step planned:** judge real ads, run the eval on them, and read each difference.
+**Next steps planned:** publish it; judge real ads, run the eval on them, and read each difference.
 
 ## Known problems
 
@@ -51,9 +51,9 @@ Each was seen while running the app or by reading the code, as noted.
 
 ## Limits
 
-- **One shared space.** Everybody who reaches the app sees the same saved ads, and the last CV uploaded.
+- **One shared space at home.** With `docker-compose.yml`, everybody who reaches the app sees the same saved ads, and the last CV uploaded.
 - **One CV at a time.** The page and the match use the last CV uploaded. An earlier one is still stored, and comes back only when its file is uploaded again.
-- **A CV can't be deleted** from the page.
+- **A CV can't be deleted** from the page. Online, it goes after a day.
 - **A CV read by an earlier version must be uploaded again.** The PDF isn't kept, so the app can't do it alone. The page says so.
 - **PDF only**, with text in it: a scan is refused, and so is a Word file.
 - **English and French.** The rules and their tests are written for these two languages. Others may work, but nobody has checked.
@@ -94,13 +94,29 @@ Each was seen while running the app or by reading the code, as noted.
 
 ## Before it goes online
 
-These are facts about the application as it is. Each would matter as soon as someone else can reach it:
+[The online version](architecture.md#online) works, and can be tried at home with one command. Its host is chosen, Fly.io, and the settings and the job that
+publishes `main` are written. The image was tried at home with the limits of its machine, but nothing has run at Fly.io yet. What is left before strangers can use it:
 
-- no sign-in, and one space for everybody: the last CV uploaded is shown to the next visitor;
-- no limit on the number of calls, which cost money;
-- no way to delete a CV, which is personal data, and no automatic deletion. Everybody could also delete everybody's ads;
-- no HTTPS in the nginx configuration;
-- a database password written in the repository, and a database port open on the computer.
+- **An account at Fly.io,** with a machine, a database and two secrets. [Going online](going-online.md) has the commands.
+- **Two settings of the account at Mistral.** One is a spending limit. The other decides whether the texts may be used to train models: when it is on, the
+  page must say so, or it must be turned off first.
+- **A legal notice.** In France, a site must say
+  [who is responsible for it and who hosts it](https://www.cnil.fr/fr/cnil-direct/question/les-mentions-legales-sur-un-site-web-est-ce-obligatoire). It must also
+  [tell people more about their data](https://cnil.fr/fr/node/489) than the two sentences of the page do: whom to write to, why the texts are read, and what their
+  rights are.
+
+### What the online version doesn't do
+
+- **It can't tell a crowd from one person who insists.** There is no limit by address. Somebody who deletes the cookie each time can use up the readings
+  of everybody, until midnight. The bill stays bounded.
+- **It needs its cookie.** A browser that refuses it gets an empty space at each request: the ad is read, then nothing finds it again.
+- **It can be kept busy.** A PDF made on purpose to be slow takes seconds of work, before any limit counts it. Three of them hold back the CVs of
+  the others, who are asked to try again after 30 seconds.
+- **It is slow just after each deployment.** In a trial, a CV took 21 seconds instead of 3 to 5, because
+  [a new machine slows down after five seconds of work](architecture.md#a-start-on-a-slow-processor).
+- **It has one machine.** When its computer breaks, RoleLens is offline until the host repairs it.
+- **It doesn't hide the texts from whoever runs it.** They are not encrypted in the database.
+- **It loads its fonts from Google**, which sees the address of each visitor.
 
 ## Documentation
 
