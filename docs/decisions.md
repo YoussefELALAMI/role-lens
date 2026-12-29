@@ -216,6 +216,13 @@ records (ADR-001 to ADR-003) and the first design. When a reason is written nowh
 - **Why.** Written in `nginx.conf`: the browser only talks to one origin, so there is no CORS to configure.
 - **Price.** The same rule is in two files, one for each server.
 
+### The typefaces are files of the page
+
+- **Choice.** The repository has the files of the two typefaces, as Google Fonts serves them.
+- **Why.** Loaded from Google, they gave it the address of each visitor. The legal notice says that nothing follows them.
+- **Instead of:** the fonts of each computer, which would change the look from one to the next.
+- **Price.** 508 KB in the repository, and a newer version is copied by hand. A browser takes about 170 KB of them for English or French.
+
 ## Online
 
 The reasons of this part are in the comments of the classes named here. How it works is in [architecture](architecture.md#online).
@@ -252,6 +259,13 @@ The reasons of this part are in the comments of the classes named here. How it w
   application refuses to start when a setting is missing, instead of using the values made for a computer.
 - **Instead of:** two containers like on your own computer, which cost twice as much memory and need nginx between them.
 - **Price.** Two Dockerfiles for the page, and the page can't be published without the API.
+
+### The legal notice is a page without scripts, filled by the server
+
+- **Choice.** The notice is plain HTML with two blanks. The API writes a name and an address in them when it starts, and doesn't start without them.
+- **Why.** A notice must open even when the rest fails. And the code is public: it doesn't have to say who runs one copy of it.
+- **Instead of:** a view of the React page, which would ask the API for the name, and need a message for when that fails; or the name written in the code.
+- **Price.** A second page to keep in the style of the first one. Only the build of the image makes it, so the tests at each push don't see it finished.
 
 ### Fly.io, with one small machine in Frankfurt
 

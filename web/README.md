@@ -26,12 +26,13 @@ Vite prints the address of the page. Start [the API](../api/README.md) too: with
 | `npm run build` | Checks the types, then builds `dist/` |
 | `npm run preview` | Serves `dist/`, to look at the built page |
 
-`VITE_ONLINE=true npm run build` builds the page of [the version for the internet](../docs/frontend.md#the-page-online). The Dockerfile at the
-root of the repository does it.
+`VITE_ONLINE=true npm run build` builds the page of [the version for the internet](../docs/frontend.md#the-page-online), with its legal notice. The
+Dockerfile at the root of the repository does it.
 
 ## Where things are
 
 ```
+legal.html        the legal notice, only built for the internet
 src/
   main.tsx        starts React
   App.tsx         the page: the ad, the saved ads, what each side shows
@@ -46,6 +47,8 @@ src/
   api/            the only code that calls the API, and the types of its answers
   index.css       colours, sizes and spaces, named once
   App.css         the layout, which uses those names
+  legal.css       the layout of the legal notice
+  fonts/          the two typefaces, and their licence
   test/setup.ts   what the tests need before they start
 ```
 

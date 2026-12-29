@@ -61,9 +61,9 @@ The code is cut by technical role, not by feature: the classes for ads, CVs and 
 | `utilities` | `ExperienceMonths`, `RequiredExperience`, `LanguageLevel`, `FitScore` | Count the months, the years, the levels and the points |
 | `exception` | `ApiExceptionHandler`, `ModelProcessingException`, `DailyLimitException` | Errors, and how they leave the API |
 
-Two classes are above these packages, for the online version. `OnlineSettings` stops the application when the host didn't give everything.
+Three classes are above these packages, for the online version. `OnlineSettings` stops the application when the host didn't give everything.
 `DatabaseUrl` cuts the address that hosts give, `postgresql://user:password@host/name`, into what Java wants, and never repeats it in an error:
-it has a password.
+it has a password. `LegalNotice` writes a name and an address in [the legal notice](architecture.md#the-legal-notice), and gives that page.
 
 ## How the objects find each other
 
@@ -139,6 +139,7 @@ chooses, and nothing else in the code asks which one it is:
 | May the model read one more text today? | `NoDailyLimit`: always | `OnlineDailyLimit`: counts in the database |
 | When does a text go away? | When the person deletes it | `DailyDeletion`: a day later, too |
 | Is everything set? | Default values | `OnlineSettings`: the application stops, and names what is missing |
+| Who runs it? | Not said: it is your computer | `LegalNotice`: the name and the address that the host gave |
 
 **The visitor is a parameter.** The filter puts it in the request, a controller receives it with `@RequestAttribute`, and passes it on:
 `service.find(visitor, id)`. It is never kept in a static or in a thread, so a method that needs it can't be called without it.
@@ -208,7 +209,8 @@ Every error has the same body, `{"message": "..."}`. These are answers of the ru
 
 The last two carry a `Retry-After` header: the seconds until midnight, UTC.
 
-`GET /actuator/health` and `GET /actuator/info` are open too. The other Actuator pages answer `404`.
+`GET /actuator/health` and `GET /actuator/info` are open too. The other Actuator pages answer `404`. Online, `GET /legal.html` gives
+[the legal notice](architecture.md#the-legal-notice), without a cookie.
 
 ## The life of a request
 
@@ -499,5 +501,6 @@ The full list, with what each costs, is in [status](status.md).
 | What the model is told | [prompts/](../api/src/main/resources/prompts/), and the version in the extractor |
 | The shape of an error | `exception/ApiExceptionHandler.java` |
 | How much the model may read in a day | `rolelens.daily-limit.*`, in `application-online.properties` |
-| How long a text stays online | `KEPT_FOR` in `service/DailyDeletion.java`, and the sentence in `web/src/components/Privacy.tsx` |
+| How long a text stays online | `KEPT_FOR` in `service/DailyDeletion.java`, and the sentences in `web/src/components/Privacy.tsx` and `web/legal.html` |
+| How long a visitor's cookie stays | `COOKIE_LIFE` in `controller/OnlineVisitorFilter.java`, and the sentence in `web/legal.html` |
 | A column | A new file in [db/migration/](../api/src/main/resources/db/migration/), then the entity |

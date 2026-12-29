@@ -70,7 +70,7 @@ only part that reaches the database and the model. `web`, `api` and `postgres` a
 | [api/](api/) | Java 21, Spring Boot 4, PDFBox 3 | Checks the input, extracts the text, calls the model, checks its answer, stores the result |
 | Database | PostgreSQL 17, Flyway | Ads, texts of CVs, what was read in them, and match reports |
 | Model | Mistral, `mistral-small-2603` | Reads the texts and answers in a fixed JSON shape |
-| Tests | JUnit, Testcontainers, Vitest, Testing Library | 932 tests for the API, 239 for the page |
+| Tests | JUnit, Testcontainers, Vitest, Testing Library | 939 tests for the API, 246 for the page |
 | CI | [GitHub Actions](.github/workflows/ci.yml) | The tests and the build of the page at every push, then the deployment of `main`, once it is turned on |
 
 ## Run it
@@ -162,6 +162,7 @@ api/                 the Spring Boot API
   src/main/resources/  settings, database migrations, and the prompts sent to the model
 web/                 the React page
   src/                 App.tsx (state and calls), useCv.ts, useMatch.ts, components/, api/, marks.ts (the highlights)
+  legal.html           the legal notice of the version for the internet
 docs/                the guides
 extension/           reserved for a browser extension, empty for now
 docker-compose.yml   the database, the API and the page together, on your own computer
@@ -196,4 +197,5 @@ Later: CV readiness checks, a mock interview built from the ad, accounts and a b
 
 ## Licence
 
-No licence has been chosen yet, so the code can be read here but not reused.
+No licence has been chosen yet, so the code can be read here but not reused. The two typefaces have their own, the SIL Open Font License, next to
+their files in [web/src/fonts/](web/src/fonts/).

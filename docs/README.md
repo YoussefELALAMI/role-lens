@@ -58,7 +58,8 @@ The code is right when it disagrees with these pages. If you change one of these
 | A table | [Database](database.md) |
 | What differs online, or what a host must give | [Architecture](architecture.md#online) |
 | `fly.toml`, or the job that publishes | [Going online](going-online.md) |
-| How long a text is kept, or who receives it | The sentences of `web/src/components/Privacy.tsx`, then [Architecture](architecture.md#where-the-data-goes) |
+| How long a text is kept, or who receives it | The sentences of `web/src/components/Privacy.tsx` and of `web/legal.html`, with its date, then [Architecture](architecture.md#where-the-data-goes) |
+| The host, its region or its plan, or the model | What [the legal notice](architecture.md#the-legal-notice) says |
 | A component or a rule of `marks.ts` | [Frontend](frontend.md) |
 | The number or the kind of tests | [Testing](testing.md) |
 | Something listed as missing | [Status](status.md) |

@@ -23,10 +23,10 @@ code, even if a folder, a column or a constant is waiting for it.
 | Accounts | Not started | None. Online, a cookie opens the space of each browser | Sign-in, to find a space again from another browser |
 | Limits and deletion | Done online, partial at home | `OnlineDailyLimit`, `DailyDeletion`. In both: a saved ad can be deleted, with its reports | A way to delete a CV from the page |
 | Quality of the model's readings | Partial | [The eval](testing.md#the-eval) compares whole reports with the verdicts of a person: `MatchEvalTest`, `Verdict`. [The skills](reading-with-a-model.md#how-many-skills-are-found) and [the match](reading-with-a-model.md#how-often-a-match-is-right) were measured once, outside the repository | Verdicts on real ads, and a first result |
-| Automated tests | Done, with gaps | 932 for the API, 239 for the page | [What nothing tests](testing.md#nothing-tests-these) |
+| Automated tests | Done, with gaps | 939 for the API, 246 for the page | [What nothing tests](testing.md#nothing-tests-these) |
 | Continuous integration | Done | `.github/workflows/ci.yml` | ESLint. The Docker image is only built when it goes online |
 | Running on one computer | Done | `docker-compose.yml` | |
-| Online version | Ready, not published | [Dockerfile](../Dockerfile), [fly.toml](../fly.toml), the profile `online`: a space for each browser, everything deleted after a day, two limits a day | An account at Fly.io and a legal notice: see [Before it goes online](#before-it-goes-online) |
+| Online version | Ready, not published | [Dockerfile](../Dockerfile), [fly.toml](../fly.toml), the profile `online`: a space for each browser, everything deleted after a day, two limits a day, a legal notice | An account at Fly.io and two settings at Mistral: see [Before it goes online](#before-it-goes-online) |
 
 **Next steps planned:** publish it; judge real ads, run the eval on them, and read each difference.
 
@@ -97,13 +97,9 @@ Each was seen while running the app or by reading the code, as noted.
 [The online version](architecture.md#online) works, and can be tried at home with one command. Its host is chosen, Fly.io, and the settings and the job that
 publishes `main` are written. The image was tried at home with the limits of its machine, but nothing has run at Fly.io yet. What is left before strangers can use it:
 
-- **An account at Fly.io,** with a machine, a database and two secrets. [Going online](going-online.md) has the commands.
-- **Two settings of the account at Mistral.** One is a spending limit. The other decides whether the texts may be used to train models: when it is on, the
-  page must say so, or it must be turned off first.
-- **A legal notice.** In France, a site must say
-  [who is responsible for it and who hosts it](https://www.cnil.fr/fr/cnil-direct/question/les-mentions-legales-sur-un-site-web-est-ce-obligatoire). It must also
-  [tell people more about their data](https://cnil.fr/fr/node/489) than the two sentences of the page do: whom to write to, why the texts are read, and what their
-  rights are.
+- **An account at Fly.io,** with a machine, a database, four secrets and a signed contract about personal data. [Going online](going-online.md) has the steps.
+- **Two settings of the account at Mistral.** One is a spending limit. The other decides whether the texts may be used to train models. It must be off, because
+  [the legal notice](architecture.md#the-legal-notice) says that they are not.
 
 ### What the online version doesn't do
 
@@ -115,8 +111,7 @@ publishes `main` are written. The image was tried at home with the limits of its
 - **It is slow just after each deployment.** In a trial, a CV took 21 seconds instead of 3 to 5, because
   [a new machine slows down after five seconds of work](architecture.md#a-start-on-a-slow-processor).
 - **It has one machine.** When its computer breaks, RoleLens is offline until the host repairs it.
-- **It doesn't hide the texts from whoever runs it.** They are not encrypted in the database.
-- **It loads its fonts from Google**, which sees the address of each visitor.
+- **It doesn't hide the texts from whoever runs it.** They are not encrypted in the database. The legal notice says who that is.
 
 ## Documentation
 

@@ -1,6 +1,6 @@
 # Testing
 
-RoleLens has 1,171 automated tests: 932 for the API and 239 for the page. This guide explains what each kind of test proves, whether the
+RoleLens has 1,185 automated tests: 939 for the API and 246 for the page. This guide explains what each kind of test proves, whether the
 project uses BDD, how the language model is replaced, and what nothing tests yet. Apart from them, [an eval](#the-eval) compares the match reports
 with the verdicts of a person.
 
@@ -9,7 +9,7 @@ with the verdicts of a person.
 | | Unit tests of the API | Integration tests of the API | Tests of the page |
 |---|---|---|---|
 | **Question** | Is this class right? | Do the parts work together, from the HTTP request to the row? | Does the page do what the person expects? |
-| **Number** | 832 | 100 | 239 |
+| **Number** | 838 | 101 | 246 |
 | **Names** | `…Test`, `…Tests` | `…IT` | `*.test.ts`, `*.test.tsx` |
 | **What is real** | One class, or a few | Spring, the controllers, the services, PostgreSQL | The React components |
 | **What is replaced** | Repositories, model | The model | The network calls |
@@ -19,7 +19,8 @@ with the verdicts of a person.
 There is no end-to-end test: nothing opens a browser on the real page with the real API behind it. The [online version](architecture.md#online)
 was tried that way by hand on 29 December 2026, with two visitors and the real model. The same day, its image was tried with the limits of the
 machine that will run it: a slow processor, 460 MB of memory, a database that sleeps or stops, 80 CVs of 5 MB at once, and a new version that
-arrives during a reading.
+arrives during a reading. On 30 December 2026, the legal notice and its links were checked on every screen of that
+image, in a browser, at five widths.
 
 ## Does RoleLens use BDD?
 
@@ -188,10 +189,11 @@ limit on the size of an upload, is therefore not tested.
 | Finding a name, a date or a quote in a CV | `CvTechnologiesTest` (251), `CvTextTest` (49) | Other spellings, other names, kinds of tools, words that only look like a name, quotes over two lines, ways to write a month | A name that the table doesn't have |
 | Calling Mistral | `MistralProfileExtractorTest` (10), `MistralPostingExtractorTest` (5), `MistralMatcherTest` (9), `ModelPromptTest` (9) | The request, the second try with the list of problems, no retry on a wrong key, no call without a key | |
 | Mistral on a bad day | `MistralClientTest` (9) | No answer in time, an answer that stops in the middle, a cut connection, nobody at that address, too many calls, a web page, nothing inside, never the right shape: always one more try, then a clean failure | |
-| [Online](architecture.md#online): each visitor apart | `OnlineIT` (22), `OnlineVisitorFilterTest` (16) | Two visitors with the same ad and the same file, somebody else's ad doesn't exist, the cookie and what the database knows of it | A real browser and real HTTPS |
+| [Online](architecture.md#online): each visitor apart | `OnlineIT` (23), `OnlineVisitorFilterTest` (17) | Two visitors with the same ad and the same file, somebody else's ad doesn't exist, the cookie and what the database knows of it | A real browser and real HTTPS |
 | Online: the limits of the day | `OnlineIT`, `OnlineDailyLimitTest` (5) | A refusal saves nothing, what is read stays open, two requests can't both take the last reading, when to come back | |
 | Online: the deletion | `OnlineIT` | After a day, not before, with everything made from the texts; at the start, then every ten minutes | |
 | Going online | `OnlineSettingsTest` (4), `DatabaseUrlTest` (12), `OnlineIT` | The application refuses to start with something missing, and names it; the address that a host gives, with a password that is never repeated; patience with a small database | The image: its build starts it once, and no test does. `fly.toml` |
+| [The legal notice](architecture.md#the-legal-notice) | `LegalNoticeTest` (5), `OnlineIT` | The name and the address are in it, as text and never as HTML; without the page, or without a place for them, the application doesn't start; no cookie | Whether [what it says](architecture.md#the-legal-notice) is still true |
 | A database from before the visitors | `SavedBeforeVisitorsIT` (5) | The ads, the CV and the report are still there; at home there is no cookie, and nothing is deleted by itself | |
 | The shape of answers | One test in each of these three `Mistral…Test` classes, with `SchemaAssertions` | The schema files and the Java records have the same fields | |
 | Comparing the reports with the verdicts of a person: [the eval](#the-eval) | `VerdictTest` (12), `EvalResultTest` (13), `EvalRunTest` (5) | The limits of each verdict, a gap found from a few words of the ad, the totals, the files of the example | Whether the reports are right: that is what a run of the eval shows |
@@ -203,10 +205,11 @@ limit on the size of an upload, is therefore not tested.
 
 | Feature | Tests | What they prove | Not tested |
 |---|---|---|---|
-| The whole page | `App.test.tsx` (61) | Reading an ad, uploading a CV, the CV of the last visit, the report, opening and deleting an ad, late answers, errors, small screens | The real API |
+| The whole page | `App.test.tsx` (64) | Reading an ad, uploading a CV, the CV of the last visit, the report, opening and deleting an ad, late answers, errors, small screens, the link to the legal notice on each screen | The real API |
 | The report | `MatchPanel.test.tsx` (17) | The order of the groups, the score, what is written when a condition isn't met, the line of the CV | |
 | The saved ads | `SavedAds.test.tsx` (13) | Opening, the question before deleting, the keyboard, errors under the right line, for how long they are kept | |
 | What is said about the texts | `Privacy.test.tsx` (2) | The two promises, at home and online | That the API keeps them |
+| What the browser loads | `legal.test.ts` (4) | Nothing comes from another site; the legal notice has its blanks, and no script | The addresses inside the styles |
 | Finding the words | `marks.test.ts` (34) | The right place for each requirement, and every place of each skill | |
 | A marked text | `MarkedText.test.tsx` (15) | Selecting, filtering, showing a line, a text that looks like HTML stays text | |
 | The two documents | `PostingPanel.test.tsx` (13), `CvPanel.test.tsx` (8) | Facts, "Not stated", messages | |
@@ -341,7 +344,7 @@ On Windows, use `.\mvnw.cmd`, and in PowerShell put quotes around each `-D` opti
 | `web` | Node 22, `npm ci`, `npm test`, `npm run build` |
 | `deploy` | Only on `main`, and only when the variable `FLY_DEPLOY` of the repository says `true`: Fly.io builds the image and [puts it online](going-online.md#6-every-push) |
 
-It doesn't run ESLint. The Docker images are only built by the last job.
+It doesn't run ESLint. The Docker images, and the legal notice, are only built by the last job.
 
 ## Adding a test
 

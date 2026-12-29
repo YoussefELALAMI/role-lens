@@ -189,8 +189,8 @@ was given, with everything made from it. The backup of the database, made each d
 later. Mistral keeps what it receives for up to 30 days, says
 [its privacy policy](https://legal.mistral.ai/terms/privacy-policy). The page tells its visitors all three.
 
-The page also loads its two fonts from Google Fonts, so the browser contacts Google when the page opens
-([web/index.html](../web/index.html)).
+The page loads nothing from another site. Its two typefaces are files of the repository, in
+[web/src/fonts/](../web/src/fonts/): loaded from Google Fonts, they would give Google the address of each visitor.
 
 ## Ways to run it
 
@@ -294,7 +294,8 @@ can't forget it.
 | How long it stays | Until you delete it | One day |
 | What the model reads | As much as you ask for | 25 texts a day for each visitor, 100 for everybody together |
 | A setting is missing | Default values, and nothing is read without a key | The application doesn't start, and says which one |
-| Classes | `LocalVisitorFilter`, `NoDailyLimit` | `OnlineVisitorFilter`, `OnlineDailyLimit`, `DailyDeletion`, `OnlineSettings`, `DatabaseUrl` |
+| Who runs it | Not said: it is your computer | On every screen, a link to [the legal notice](#the-legal-notice) |
+| Classes | `LocalVisitorFilter`, `NoDailyLimit` | `OnlineVisitorFilter`, `OnlineDailyLimit`, `DailyDeletion`, `OnlineSettings`, `DatabaseUrl`, `LegalNotice` |
 
 ```mermaid
 flowchart LR
@@ -326,6 +327,30 @@ and counts for nothing.
 - **Two limits a day.** An ad, a CV and a report each count as one reading, even when the model fails. The limit of a
   visitor shares fairly, the one of everybody bounds the bill. The day ends at midnight, UTC.
 
+### The legal notice
+
+One page says [who runs RoleLens and who hosts it](https://www.cnil.fr/fr/cnil-direct/question/les-mentions-legales-sur-un-site-web-est-ce-obligatoire),
+as French law asks. It also says [what happens to the texts](https://cnil.fr/fr/node/489), as the GDPR asks: who can read them, how
+long each one keeps them, and what a visitor can ask for.
+
+It is plain HTML, [web/legal.html](../web/legal.html), with blanks for a name and an address. `LegalNotice` fills them once,
+when the application starts, so the public code names nobody. The page needs no script and no database, and gives no
+cookie: it opens even when the rest fails.
+
+Its sentences are promises, and some of them don't depend on the code. No test can tell when those stop being true:
+
+| What it says | What makes it true |
+|---|---|
+| RoleLens deletes the texts after a day, and the count of the readings the next day | `DailyDeletion` |
+| The cookie goes two days after the last visit | `COOKIE_LIFE`, in `OnlineVisitorFilter` |
+| Nothing follows the visitor | The page loads nothing from another site |
+| The backup forgets a text a day after RoleLens | The plan of the database at Fly.io, `dev-256` |
+| Fly.io hosts the texts in the European Union | The region `fra`, for the machine and for the database. No volume, and no text in the logs: [the copies of a volume and the logs are kept in the United States](https://fly.io/legal/security-questionnaire/) |
+| Mistral keeps the texts for up to 30 days, and its model doesn't learn from them | Its terms, and a setting of the account there |
+| Whoever runs RoleLens opens the database only to repair it, or to answer a visitor | That person |
+
+When one of these changes, the notice must follow, and so must the date at its end.
+
 ### What a host must give
 
 The host is Fly.io, set in [fly.toml](../fly.toml). [Going online](going-online.md) has the steps and the price. Another host would have to give the same:
@@ -334,6 +359,7 @@ The host is Fly.io, set in [fly.toml](../fly.toml). [Going online](going-online.
 |---|---|
 | `DATABASE_URL` | The database and its login in one line, `postgresql://user:password@host/name`, as hosts write it. `DatabaseUrl` cuts it for Java |
 | `MISTRAL_API_KEY` | The key of the model |
+| `NOTICE_NAME`, `NOTICE_EMAIL` | Who runs RoleLens, and where to write to them. The legal notice shows both |
 | `PORT` | Only if the host chooses the port. 8080 otherwise |
 | `ROLELENS_DAILY_LIMIT_VISITOR`, `ROLELENS_DAILY_LIMIT_EVERYONE` | Only for other limits than 25 and 100 |
 
@@ -376,8 +402,9 @@ spending limit in the account at Mistral is the last protection, and the only on
 docker compose -f docker-compose.online.yml up --build
 ```
 
-Then open <http://localhost:8090>. It takes the key from `.env` and needs no other setting. It never touches your own ads and
-CV: its database is in memory, and everything in it is gone when it stops.
+Then open <http://localhost:8090>. It takes the key from `.env` and needs no other setting: its legal notice names Jane Doe,
+unless `.env` has another name. It never touches your own ads and CV: its database is in memory, and everything in it is
+gone when it stops.
 
 What this version doesn't protect against is in [status](status.md#what-the-online-version-doesnt-do).
 

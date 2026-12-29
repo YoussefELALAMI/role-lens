@@ -62,6 +62,7 @@ surrounds what it gets, so that a PDF can be dropped anywhere on that side. On t
 | [components/NotStated.tsx](../web/src/components/NotStated.tsx) | The facts that the ad doesn't give |
 | [components/SavedAds.tsx](../web/src/components/SavedAds.tsx) | The saved ads, each with a button to open it and one to delete it |
 | [components/Privacy.tsx](../web/src/components/Privacy.tsx) | What happens to the texts, in two sentences under the place where a CV is chosen |
+| [components/LegalLink.tsx](../web/src/components/LegalLink.tsx) | The link to the legal notice, online only |
 | [components/Example.tsx](../web/src/components/Example.tsx) | A sample result, before there is a real one |
 | [marks.ts](../web/src/marks.ts) | Finds the place of each finding in a text |
 | [messages.ts](../web/src/messages.ts) | What to say when something fails |
@@ -71,6 +72,8 @@ surrounds what it gets, so that a PDF can be dropped anywhere on that side. On t
 | [api/httpClient.ts](../web/src/api/httpClient.ts) | Every HTTP call goes through it |
 | [api/postings.ts](../web/src/api/postings.ts), [api/cvService.ts](../web/src/api/cvService.ts), [api/matches.ts](../web/src/api/matches.ts) | One function per endpoint, and the types of the answers |
 | [index.css](../web/src/index.css), [App.css](../web/src/App.css) | Colours, sizes and spaces; then the layout |
+| [fonts/](../web/src/fonts/) | The two typefaces, and their licence |
+| [legal.html](../web/legal.html), [legal.css](../web/src/legal.css) | [The legal notice](#the-legal-notice), a page without React |
 
 `components/Postings.tsx` is an empty file left from an earlier version. Nothing uses it.
 
@@ -262,7 +265,8 @@ of [index.css](../web/src/index.css):
 
 - **Yellow means one thing:** words found in the ad or the CV. Nothing else is yellow, except the lens of the logo.
 - **White and grey:** white is what the ad and the CV say, grey is the margin, where RoleLens writes.
-- **Two typefaces, two voices:** a serif for the words of the ad and the CV, a sans serif for the words of RoleLens.
+- **Two typefaces, two voices:** a serif for the words of the ad and the CV, a sans serif for the words of RoleLens. Their
+  files are in `src/fonts/`, so the browser asks no other site for them.
 - **All values are named once.** `index.css` defines colours, sizes and spaces as variables, and `App.css` uses them.
 
 | Width of the window | Layout |
@@ -280,18 +284,28 @@ the system asks for less motion, and the marks use the system's colours in high 
 
 ## The page online
 
-The same page is built twice, with one difference: what it says about the texts. The [Dockerfile](../Dockerfile) of the root sets `VITE_ONLINE=true`
-while it builds, and `isOnline()` reads it.
+The same page is built twice, with two differences: what it says about the texts, and the legal notice. The [Dockerfile](../Dockerfile) of the root sets
+`VITE_ONLINE=true` while it builds, and `isOnline()` reads it.
 
 | | On your own computer | Online |
 |---|---|---|
 | Under the place for the CV | RoleLens keeps your CV and your ads on this computer. | No other visitor can open your CV or your ads. RoleLens deletes them after a day, and from its backup about a day later. |
 | An empty list of ads | Every ad you read is kept here. | Every ad you read is kept here for a day. |
+| The legal notice | None | A link on every screen |
 
 Both then say that the text goes to Mistral AI, contact details included, and for how long it is kept there. These sentences are promises: when the
 code behind them changes, they must follow.
 
 The page doesn't know its visitor. The cookie is out of reach of scripts, and the browser sends it by itself with each call.
+
+### The legal notice
+
+[legal.html](../web/legal.html) is a second page, in plain HTML with the styles of the first one. It has no script, so it can be read whatever happens
+to the rest. [vite.config.ts](../web/vite.config.ts) only builds it when `VITE_ONLINE` is `true`. It leaves two blanks, `{{name}}` and `{{email}}`:
+[the server fills them](architecture.md#the-legal-notice), so `npm run dev` shows the page with its blanks.
+
+Its link follows the sentence about the texts, and is at the end of each side once there is an ad or a CV. It opens a new tab, because an ad that was
+pasted but not read yet would be lost in this one. Its styles have neutral names, `sheet` and not `legal`: some blockers hide what has such a name.
 
 ## What the page doesn't have
 

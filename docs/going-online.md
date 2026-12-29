@@ -8,8 +8,14 @@ The commands are for PowerShell, from the folder of the project. **Nothing is pu
 ## Before the first time
 
 - **Two settings at Mistral,** in the account that has the key. Set a spending limit, the last protection of the bill. Turn off the use of the texts to train
-  models: the visitors send their CV, and the page doesn't tell them about it.
-- **The legal notice.** The page must say who is responsible for it and who hosts it. [It doesn't yet](status.md#before-it-goes-online).
+  models: [the legal notice](architecture.md#the-legal-notice) says that the model doesn't learn from them.
+- **Two lines for the legal notice,** in `.env`, next to the key. Everybody will read them on the page. Give an address that you open: visitors write there to
+  see their texts, or to have them deleted.
+
+  ```
+  NOTICE_NAME=Jane Doe
+  NOTICE_EMAIL=jane@example.com
+  ```
 
 ## 1. An account
 
@@ -27,6 +33,14 @@ On the site of Fly.io, open **Billing** and do two things:
 
 - **Add a card.** Without one, Fly.io stops every machine after five minutes, and only RoleLens deletes the texts of its visitors.
 - **Set a spend alert,** at 10 dollars for example. It is only an email: Fly.io has no limit that stops the bill.
+
+Then do two more, because strangers will give you their CV:
+
+- **Sign the contract about personal data,** the DPA, in the **Trust Center**. [It is free](https://fly.io/legal/security-questionnaire/), and a person without a
+  company signs in their own name. The GDPR asks for one with each company that handles the texts. The one of Mistral is part of its terms.
+- **Give your real name, address and phone number.** The legal notice shows the address of the host instead of yours.
+  [French law](https://www.assemblee-nationale.fr/dyn/16/textes/l16t0286_texte-adopte-seance.pdf) allows it (article 48) when the host knows who you are. If the
+  account has no place for one of them, write to `billing@fly.io`. Never put them on [the forum of Fly.io](https://docs.fly.io/about/support), which is public.
 
 ## 2. A name
 
@@ -49,15 +63,17 @@ RoleLens, in a secret named `DATABASE_URL`, and shows nothing.
 flyctl mpg attach --app rolelens --username fly-user --database fly-db --hide-connection-string
 ```
 
-## 4. The key of the model
+## 4. The key, your name and your address
 
-This sends what is in `.env` without showing it:
+This sends the three lines of `.env` without showing them:
 
 ```powershell
-Get-Content .env | flyctl secrets import --stage --app rolelens
+cmd /c "flyctl secrets import --stage --app rolelens < .env"
 ```
 
-Two names must now be in the list, `DATABASE_URL` and `MISTRAL_API_KEY`:
+It goes through `cmd` because Windows PowerShell would replace the accents of a name with question marks.
+
+Four names must now be in the list, `DATABASE_URL`, `MISTRAL_API_KEY`, `NOTICE_NAME` and `NOTICE_EMAIL`:
 
 ```powershell
 flyctl secrets list --app rolelens
@@ -72,11 +88,12 @@ flyctl deploy --remote-only --ha=false
 Fly.io receives the folders `web` and `api`, and [.dockerignore](../.dockerignore) keeps the rest here, such as `.env`. It builds the image, starts the machine
 and waits until RoleLens answers: several minutes the first time. `--ha=false` asks for one machine. By default there are two, for the price of two.
 
-Then open `https://rolelens.fly.dev` and check three things:
+Then open `https://rolelens.fly.dev` and check four things:
 
 1. An invented ad is read. There is one in the [walkthrough](walkthrough.md#the-ad).
 2. In a private window, the list of saved ads is empty.
 3. Under the place for the CV, the page says when the texts are deleted.
+4. The link after that sentence opens the legal notice, with the right name and the right address. Write to that address: the message must arrive.
 
 ## 6. Every push
 
@@ -120,7 +137,8 @@ flowchart LR
 | The page doesn't open | `flyctl status --app rolelens`, then `flyctl logs --app rolelens` |
 | The logs say "RoleLens can't go online without these environment variables" | Step 3 or 4, for the names in the message |
 | A version is bad | `git revert` its commit, and push |
-| The key of the model changes | Step 4 again, without `--stage`: RoleLens restarts with the new key |
+| The key, the name or the address changes | Change it in `.env`, then step 4 again, without `--stage`: RoleLens restarts with it |
+| A visitor writes about their texts | Answer [within a month](https://www.cnil.fr/fr/reglement-europeen-protection-donnees/chapitre3) (article 12). Two days after their last reading, none of their texts is left at Fly.io. Say so, with the two longer delays of the notice: 30 days at Mistral, and 60 for some IP addresses at Fly.io. Before that, `flyctl mpg connect` opens the database. It needs `psql` |
 | The key of GitHub is a year old | The first command of step 6 again |
 | Deployments must wait | `gh variable set FLY_DEPLOY --body false` |
 
